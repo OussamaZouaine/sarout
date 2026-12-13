@@ -1,0 +1,21 @@
+# Build output
+target/
+node_modules/
+dist/
+.output/
+.wxt/
+apps/desktop/src-tauri/gen/
+
+# Vaults and secrets: never commit real data (see docs/PLAN.md, security rule 10)
+*.db
+*.db-*
+secret.key
+*.sarout
+.env*
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+.claude/settings.local.json
