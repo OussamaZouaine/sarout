@@ -35,5 +35,6 @@ pnpm install && pnpm lint && pnpm test
 
 ## State (2026-12-13)
 
-- Phase 0 is on branch `chore/phase-0-repo-setup`, not yet pushed. `cargo test` and `cargo deny check` are not yet run locally (blocked on the C++ workload).
+- Phase 0 is on branch `chore/phase-0-repo-setup`, pushed for a PR. All checks pass locally; CI on GitHub not yet confirmed. After merge: set the GitHub settings in the README's maintainer notes by hand.
+- Phase 1 starts by moving `docs/PLAN.md` section 5 into `docs/CRYPTO.md` (CONTRIBUTING already points there).
 - Crypto spec gaps 1-6 are settled in `docs/PLAN.md`. Still open, needed before Phases 3-4: which origin an iframe login matches (frame or top tab), and how "save generated password before submit" fits with `save_login`'s user prompt and where generator history lives.
