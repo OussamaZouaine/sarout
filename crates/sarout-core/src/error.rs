@@ -37,6 +37,8 @@ pub enum Error {
     KeyStore(String),
     #[error("invalid generator options: {0}")]
     InvalidGeneratorOptions(&'static str),
+    #[error("Sarout can't fill on this page: {0}")]
+    UnsupportedPage(&'static str),
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
