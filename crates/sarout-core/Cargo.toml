@@ -6,3 +6,28 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
+
+[dependencies]
+# No password-hash: Sarout uses Argon2id as a raw KDF, not PHC hash strings. `parallel` runs the 4 lanes
+# on separate threads so unlock fits the spec's ~0.5–1 s; `zeroize` wipes Argon2's internal buffers.
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "parallel", "zeroize"] }
+chacha20poly1305 = { version = "0.11.0", features = ["zeroize"] }
+getrandom = "0.4.4"
+hkdf = "0.13.0"
+# Not used directly: hkdf has no zeroize feature, so this turns it on for the HMAC state hkdf keeps (feature unification).
+hmac = { version = "0.13.0", default-features = false, features = ["zeroize"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+secrecy = "0.10.3"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+thiserror = "2.0.21"
+unicode-normalization = "0.1.26"
+uuid = { version = "1.29.3", features = ["v4"] }
+zeroize = { version = "1.9.2", features = ["derive"] }
+
+[target."cfg(windows)".dependencies]
+windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
