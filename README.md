@@ -17,8 +17,33 @@ Sarout (ساروت, "key" in Moroccan Darija) is a local-first password manager 
 
 ## Building
 
-Not buildable yet: the workspace is being set up.
+Sarout doesn't do anything yet: this is the empty workspace. The build plan is in [docs/PLAN.md](docs/PLAN.md).
+
+Requirements (Windows):
+- Rust stable, with the MSVC toolchain
+- Visual Studio Build Tools with the "Desktop development with C++" workload (MSVC linker and Windows SDK)
+- Node.js LTS and pnpm (version pinned in `package.json`)
+
+```sh
+cargo build --workspace
+cargo test --workspace
+pnpm install
+pnpm --filter sarout-extension build          # Chrome
+pnpm --filter sarout-extension build:firefox  # Firefox
+```
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
+
+## Maintainer notes
+
+GitHub settings, set by hand:
+- Secret scanning with push protection
+- Dependabot alerts and security updates
+- Private vulnerability reporting
+- Branch protection on `main`: require pull requests and passing CI
 
 ## License
 
-MIT
+[MIT](LICENSE)
