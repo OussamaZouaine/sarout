@@ -80,6 +80,10 @@ fn site_of(host: Host<&str>) -> Option<Site> {
         Host::Ipv6(ip) => format!("[{ip}]"),
         Host::Domain(domain) => {
             let domain = domain.strip_suffix('.').unwrap_or(domain);
+            // psl would treat the empty label as a name and return the bare suffix (`.com`).
+            if domain.split('.').any(str::is_empty) {
+                return None;
+            }
             if domain == "localhost" {
                 domain.to_owned()
             } else {
@@ -205,6 +209,20 @@ mod tests {
         assert!(!a.matches_any(&["https://b.xn--55qx5d.cn"]));
         assert!(!page("https://www.a.公司.cn").matches_any(&["b.公司.cn"]));
         assert!(refused("https://xn--55qx5d.cn", PagePolicy::RELEASE));
+    }
+
+    #[test]
+    fn hosts_with_empty_labels_have_no_site() {
+        for url in [
+            "https://evil..com",
+            "https://a.co..uk",
+            "https://alice.github..io",
+            "https://x..github.io",
+            "https://example.com..",
+        ] {
+            assert!(refused(url, PagePolicy::RELEASE), "{url}");
+        }
+        assert_eq!(Site::from_saved_url("bank..com"), None);
     }
 
     #[test]
