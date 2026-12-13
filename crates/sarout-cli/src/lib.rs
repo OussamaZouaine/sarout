@@ -310,12 +310,15 @@ fn list(ctx: &mut Context) -> Result<()> {
                 ctx.out,
                 "{}  login  {}  {}",
                 item.id,
-                printable(&login.title),
-                printable(&login.username)
+                printable(&login.title).as_str(),
+                printable(&login.username).as_str()
             )?,
-            ItemData::Note(note) => {
-                writeln!(ctx.out, "{}  note   {}", item.id, printable(&note.title))?
-            }
+            ItemData::Note(note) => writeln!(
+                ctx.out,
+                "{}  note   {}",
+                item.id,
+                printable(&note.title).as_str()
+            )?,
         }
     }
     Ok(())
@@ -330,13 +333,17 @@ fn get(ctx: &mut Context, id: Uuid, show: bool) -> Result<()> {
     match &item.data {
         ItemData::Login(login) => {
             writeln!(out, "type:      login")?;
-            writeln!(out, "title:     {}", printable(&login.title))?;
-            writeln!(out, "username:  {}", printable(&login.username))?;
+            writeln!(out, "title:     {}", printable(&login.title).as_str())?;
+            writeln!(out, "username:  {}", printable(&login.username).as_str())?;
             for url in &login.urls {
-                writeln!(out, "url:       {}", printable(url))?;
+                writeln!(out, "url:       {}", printable(url).as_str())?;
             }
             if show {
-                writeln!(out, "password:  {}", printable(&login.password))?;
+                let shown = printable(&login.password);
+                writeln!(out, "password:  {}", shown.as_str())?;
+                if shown.as_str() != login.password {
+                    writeln!(out, "           (control characters are shown as \u{FFFD})")?;
+                }
             } else {
                 writeln!(out, "password:  ******** (--show to print it)")?;
             }
@@ -346,13 +353,17 @@ fn get(ctx: &mut Context, id: Uuid, show: bool) -> Result<()> {
                 login.password_history.len()
             )?;
             if !login.notes.is_empty() {
-                writeln!(out, "notes:\n{}", printable_multiline(&login.notes))?;
+                writeln!(
+                    out,
+                    "notes:\n{}",
+                    printable_multiline(&login.notes).as_str()
+                )?;
             }
         }
         ItemData::Note(note) => {
             writeln!(out, "type:      note")?;
-            writeln!(out, "title:     {}", printable(&note.title))?;
-            writeln!(out, "notes:\n{}", printable_multiline(&note.notes))?;
+            writeln!(out, "title:     {}", printable(&note.title).as_str())?;
+            writeln!(out, "notes:\n{}", printable_multiline(&note.notes).as_str())?;
         }
     }
     Ok(())
@@ -476,14 +487,26 @@ fn check_master_password(password: &str) -> Result<()> {
 
 // Item fields can come from imports; control characters would let them drive the terminal
 // (escape sequences) or forge extra output lines.
-fn printable(text: &str) -> String {
-    text.chars()
-        .map(|c| if c.is_control() { '\u{FFFD}' } else { c })
-        .collect()
+// The copy is wiped on drop. Its capacity covers the worst case (every char becoming the 3-byte
+// U+FFFD), so it never reallocates and leaves an unwiped partial copy behind.
+fn printable(text: &str) -> Zeroizing<String> {
+    let mut clean = Zeroizing::new(String::with_capacity(text.len() * 3));
+    clean.extend(
+        text.chars()
+            .map(|c| if c.is_control() { '\u{FFFD}' } else { c }),
+    );
+    clean
 }
 
-fn printable_multiline(text: &str) -> String {
-    text.lines().map(printable).collect::<Vec<_>>().join("\n")
+fn printable_multiline(text: &str) -> Zeroizing<String> {
+    let mut clean = Zeroizing::new(String::with_capacity(text.len() * 3));
+    for (index, line) in text.lines().enumerate() {
+        if index > 0 {
+            clean.push('\n');
+        }
+        clean.push_str(&printable(line));
+    }
+    clean
 }
 
 fn now_ms() -> i64 {

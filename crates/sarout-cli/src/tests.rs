@@ -326,3 +326,17 @@ fn control_characters_are_not_printed() {
             .contains("Evil\u{FFFD}[2J\u{FFFD}title")
     );
 }
+
+#[test]
+fn a_shown_password_with_control_characters_says_so() {
+    let h = Harness::new();
+    h.init();
+    let plain = h.add_login("Plain", "item-password");
+    let shown = h.run(&["get", &plain, "--show"], &[MASTER]).unwrap();
+    assert!(!shown.contains("control characters"));
+
+    let odd = h.add_login("Odd", "item\u{7}password");
+    let shown = h.run(&["get", &odd, "--show"], &[MASTER]).unwrap();
+    assert!(!shown.contains('\u{7}'));
+    assert!(shown.contains("item\u{FFFD}password") && shown.contains("control characters"));
+}
