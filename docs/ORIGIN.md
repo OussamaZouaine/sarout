@@ -7,7 +7,7 @@ This decides which saved logins a page may see. It runs in the Rust core (`crate
 A URL's **site** is its registrable domain (eTLD+1) under the Public Suffix List, including the list's private section, so `alice.github.io` and `bob.github.io` are different sites while `login.example.co.uk` and `example.co.uk` are the same.
 
 - Hosts are parsed by the WHATWG URL rules (`url` crate): lowercased, IDN converted to punycode, IPv4 forms normalized. A look-alike domain such as `gіthub.com` (Cyrillic `і`) becomes a different punycode site and never matches `github.com`.
-- One trailing dot is dropped (`example.com.` is `example.com`).
+- One trailing dot is dropped (`example.com.` is `example.com`). A host with any other empty label (`evil..com`, `example.com..`) has no site: the PSL lookup would otherwise return just the suffix (`.com`), which many hosts share.
 - An IP address is its own site (`192.168.1.1`, `[::1]`), compared exactly.
 - `localhost` is its own site.
 - A host that is itself a public suffix (`github.io`, `co.uk`) or a single label other than `localhost` (`intranet`) has no site and matches nothing.
