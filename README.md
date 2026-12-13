@@ -47,3 +47,5 @@ GitHub settings, set by hand:
 ## License
 
 [MIT](LICENSE)
+
+The passphrase generator bundles the [EFF large wordlist](https://www.eff.org/dice) (`crates/sarout-core/data/eff_large_wordlist.txt`) by the Electronic Frontier Foundation, licensed under [CC BY 3.0 US](https://creativecommons.org/licenses/by/3.0/us/).
