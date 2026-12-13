@@ -5,6 +5,7 @@ mod error;
 mod generator;
 mod item;
 mod keystore;
+mod origin;
 mod secret_key;
 mod vault;
 
@@ -15,5 +16,6 @@ pub use item::{Item, ItemData, Login, Note, PasswordChange};
 #[cfg(windows)]
 pub use keystore::DpapiKeyStore;
 pub use keystore::{MemoryKeyStore, SecretKeyStore};
+pub use origin::{PagePolicy, Site};
 pub use secret_key::SecretKey;
 pub use vault::{LockedVault, UnlockedVault};
