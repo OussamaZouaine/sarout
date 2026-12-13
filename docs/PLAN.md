@@ -222,7 +222,7 @@ Every request carries an `id`; responses echo it. If the vault is locked, the re
   - respects `max_length`
 - Origin matching: URL → eTLD+1 (PSL); only `https` (and `http://localhost` in dev builds) matches.
 - CLI commands: `init`, `unlock` (interactive), `add`, `list`, `get`, `edit`, `rm`, `gen`, `passwd`.
-  - No session: each command is its own process and asks for the master password again. A session would need a background process holding keys. `unlock` only checks the credentials.
+  - No session: each command is its own process and asks for the master password again. A session would need a background process holding keys. `unlock` only checks the credentials (like every unlock, it may upgrade old KDF parameters in the file).
   - Tests and scripts pass the password with `--password-stdin`, never an argument or an environment variable.
 
 **Acceptance**
