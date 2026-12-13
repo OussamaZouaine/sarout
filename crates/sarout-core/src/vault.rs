@@ -320,7 +320,13 @@ impl UnlockedVault {
     pub fn update_item(&mut self, id: Uuid, data: &ItemData) -> Result<()> {
         let current = self.get_item(id)?;
         let mut data = data.clone();
-        // The stored history wins over the caller's copy, so an update built from a fresh Login can't erase it.
+        // Stored history and unknown fields win over the caller's copy, so an update built from a fresh
+        // Login or Note can't erase them.
+        match (&current.data, &mut data) {
+            (ItemData::Login(old), ItemData::Login(new)) => keep_extra(&old.extra, &mut new.extra),
+            (ItemData::Note(old), ItemData::Note(new)) => keep_extra(&old.extra, &mut new.extra),
+            _ => {}
+        }
         if let (ItemData::Login(old), ItemData::Login(new)) = (&current.data, &mut data) {
             new.password_history = old.password_history.clone();
             if old.password != new.password && !old.password.is_empty() {
@@ -554,6 +560,15 @@ fn seal_item(
 ) -> Result<crypto::Sealed> {
     let json = Zeroizing::new(serde_json::to_vec(data).map_err(|_| Error::Encrypt)?);
     crypto::seal(key, &aad_item(SUITE_1, vault_id, item_id, revision), &json)
+}
+
+fn keep_extra(
+    old: &serde_json::Map<String, serde_json::Value>,
+    new: &mut serde_json::Map<String, serde_json::Value>,
+) {
+    for (k, v) in old {
+        new.entry(k.clone()).or_insert_with(|| v.clone());
+    }
 }
 
 fn parse_uuid(s: &str) -> Result<Uuid> {
@@ -813,6 +828,24 @@ mod tests {
             .map(|c| c.password.as_str())
             .collect();
         assert_eq!(history, ["old", "new"]);
+    }
+
+    #[test]
+    fn update_keeps_fields_from_a_newer_version() {
+        let mut f = fixture();
+        let mut data = login("A", "pw");
+        if let ItemData::Login(l) = &mut data {
+            l.extra
+                .insert("passkeys".into(), serde_json::json!(["fake"]));
+        }
+        let a = f.vault.add_item(f.vault_id, &data).unwrap();
+
+        f.vault.update_item(a, &login("A", "pw2")).unwrap();
+        let item = f.vault.get_item(a).unwrap();
+        let ItemData::Login(l) = &item.data else {
+            panic!("not a login")
+        };
+        assert_eq!(l.extra["passkeys"], serde_json::json!(["fake"]));
     }
 
     #[test]

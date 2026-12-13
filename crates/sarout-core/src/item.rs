@@ -29,6 +29,10 @@ pub struct Login {
     pub password_history: Vec<PasswordChange>,
     #[serde(default)]
     pub created_at: i64,
+    /// Fields written by a newer Sarout version, kept so saving from this version doesn't drop them.
+    #[serde(flatten)]
+    #[zeroize(skip)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
@@ -38,6 +42,10 @@ pub struct Note {
     pub notes: String,
     #[serde(default)]
     pub created_at: i64,
+    /// Fields written by a newer Sarout version, kept so saving from this version doesn't drop them.
+    #[serde(flatten)]
+    #[zeroize(skip)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
@@ -105,5 +113,8 @@ mod tests {
         let note: ItemData =
             serde_json::from_str(r#"{"type":"note","title":"t","future_field":1}"#).unwrap();
         assert_eq!(note.title(), "t");
+        let again: serde_json::Value = serde_json::to_value(&note).unwrap();
+        assert_eq!(again["future_field"], 1, "unknown field dropped on save");
+        assert_eq!(again["type"], "note");
     }
 }
