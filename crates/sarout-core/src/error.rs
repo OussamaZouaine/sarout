@@ -31,6 +31,8 @@ pub enum Error {
     Encrypt,
     #[error("database error: {0}")]
     Database(#[from] rusqlite::Error),
+    #[error("file error: {0}")]
+    Io(#[from] std::io::Error),
     #[error("Secret Key storage failed: {0}")]
     KeyStore(String),
 }
