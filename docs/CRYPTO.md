@@ -33,11 +33,11 @@ AAD and HKDF inputs are concatenations (`||`) of fixed-width fields, so no input
 4. Derive the key-encryption key (KEK):
    ```
    pw_key = Argon2id(password = master_password (UTF-8, NFKC normalized),
-                     salt = kdf_salt, m = 262144 KiB, t = 3, p = 4, len = 32)
+                     salt = kdf_salt, m = 262144 KiB, t = 8, p = 4, len = 32)
    kek    = HKDF-SHA256(ikm = pw_key || secret_key, salt = kdf_salt,
                         info = "sarout/kek/v1", len = 32)
    ```
-   These parameters are fixed defaults, not calibrated at runtime: a slow machine at setup time must not weaken the vault. Phase 1 benchmarks unlock on the dev machine; if it falls far outside ~0.5–1 s, change the defaults here first. The parameters are stored in `meta` so they can be raised later. They are not authenticated, but tampering with them only yields a wrong KEK, so unlock fails closed.
+   These parameters are fixed defaults, not calibrated at runtime: a slow machine at setup time must not weaken the vault. The target is ~0.5–1 s per unlock; if a benchmark falls far outside it, change the defaults here first. Phase 1 measured t = 3 at ~0.21 s and t = 8 at ~0.51 s on the dev machine (release build, 4 threads), so t = 8 it is. Rerun: `cargo test -p sarout-core --release benchmark_default_kdf -- --ignored --nocapture`. The parameters are stored in `meta` so they can be raised later. They are not authenticated, but tampering with them only yields a wrong KEK, so unlock fails closed.
 5. Create the default vault: `vault_key` = 32 random bytes.
 6. Wrap the vault key:
    ```
