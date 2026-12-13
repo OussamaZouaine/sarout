@@ -1,0 +1,490 @@
+//! The `sarout` development CLI. There is no session: every command that opens the vault asks for
+//! the master password again (docs/PLAN.md, Phase 1).
+
+use std::io::{self, BufRead, Write};
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use clap::{Args, Parser, Subcommand};
+use sarout_core::{
+    CharacterOptions, Error, GeneratorOptions, ItemData, KdfParams, LockedVault, Login, Note,
+    PassphraseOptions, SecretKey, SecretKeyStore, UnlockedVault, generate,
+};
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+const MIN_MASTER_PASSWORD_CHARS: usize = 8;
+const VAULT_NAME: &str = "Personal";
+
+#[derive(Debug, Parser)]
+#[command(
+    name = "sarout",
+    version,
+    about = "Sarout password manager (development CLI)"
+)]
+pub struct Cli {
+    /// Vault file [default: %APPDATA%\Sarout\vault.db]
+    #[arg(long, global = true, value_name = "PATH")]
+    pub vault: Option<PathBuf>,
+    /// Read secrets from stdin instead of prompting: one per line, in the order they are asked
+    /// for (the master password first)
+    #[arg(long, global = true)]
+    pub password_stdin: bool,
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Create a vault, and a Secret Key if this device has none yet
+    Init,
+    /// Check the master password and Secret Key
+    Unlock,
+    /// Add a login (asks for its password) or, with --note, a secure note
+    Add(AddArgs),
+    /// List items
+    List,
+    /// Show an item
+    Get {
+        id: Uuid,
+        /// Also print the password
+        #[arg(long)]
+        show: bool,
+    },
+    /// Change an item
+    Edit(EditArgs),
+    /// Delete an item
+    Rm { id: Uuid },
+    /// Generate a password
+    Gen(GenArgs),
+    /// Change the master password
+    Passwd,
+}
+
+#[derive(Debug, Args)]
+pub struct AddArgs {
+    #[arg(long)]
+    pub title: String,
+    #[arg(long, conflicts_with = "note")]
+    pub username: Option<String>,
+    /// Can be repeated
+    #[arg(long, conflicts_with = "note")]
+    pub url: Vec<String>,
+    #[arg(long)]
+    pub notes: Option<String>,
+    /// Generate the password instead of asking for it
+    #[arg(long, conflicts_with = "note")]
+    pub generate: bool,
+    /// Add a secure note instead of a login
+    #[arg(long)]
+    pub note: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct EditArgs {
+    pub id: Uuid,
+    #[arg(long)]
+    pub title: Option<String>,
+    #[arg(long)]
+    pub username: Option<String>,
+    /// Replaces every saved URL; can be repeated
+    #[arg(long)]
+    pub url: Vec<String>,
+    #[arg(long)]
+    pub notes: Option<String>,
+    /// Ask for a new password
+    #[arg(long, conflicts_with = "generate")]
+    pub password: bool,
+    /// Generate a new password
+    #[arg(long)]
+    pub generate: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct GenArgs {
+    #[arg(long, conflicts_with = "passphrase")]
+    pub length: Option<usize>,
+    #[arg(long, conflicts_with = "passphrase")]
+    pub no_upper: bool,
+    #[arg(long, conflicts_with = "passphrase")]
+    pub no_lower: bool,
+    #[arg(long, conflicts_with = "passphrase")]
+    pub no_digits: bool,
+    #[arg(long, conflicts_with = "passphrase")]
+    pub no_symbols: bool,
+    /// Allow 0 O 1 l I
+    #[arg(long, conflicts_with = "passphrase")]
+    pub allow_lookalikes: bool,
+    /// Generate words from the EFF large wordlist
+    #[arg(long)]
+    pub passphrase: bool,
+    #[arg(long, requires = "passphrase")]
+    pub words: Option<usize>,
+    #[arg(long, requires = "passphrase")]
+    pub separator: Option<char>,
+    #[arg(long, requires = "passphrase")]
+    pub capitalize: bool,
+    /// The field's maxlength
+    #[arg(long)]
+    pub max_length: Option<usize>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum CliError {
+    #[error(transparent)]
+    Core(#[from] Error),
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    #[error("no vault at {0}: run `sarout init` first")]
+    NoVault(PathBuf),
+    #[error("stdin ended before every secret was read")]
+    MissingInput,
+    #[error("the passwords don't match")]
+    Mismatch,
+    #[error("the master password must be at least {MIN_MASTER_PASSWORD_CHARS} characters")]
+    WeakPassword,
+    #[error("{0}")]
+    Usage(&'static str),
+}
+
+pub type Result<T, E = CliError> = std::result::Result<T, E>;
+
+pub trait SecretInput {
+    fn read(&mut self, prompt: &str) -> Result<Zeroizing<String>>;
+
+    /// True when a person is typing, so a new secret is asked for twice.
+    fn confirms(&self) -> bool {
+        false
+    }
+}
+
+/// Prompts on the console without echo.
+pub struct Terminal;
+
+impl SecretInput for Terminal {
+    fn read(&mut self, prompt: &str) -> Result<Zeroizing<String>> {
+        Ok(Zeroizing::new(rpassword::prompt_password(prompt)?))
+    }
+
+    fn confirms(&self) -> bool {
+        true
+    }
+}
+
+/// Reads one secret per line (`--password-stdin`).
+pub struct Lines<R>(pub R);
+
+impl<R: BufRead> SecretInput for Lines<R> {
+    fn read(&mut self, _prompt: &str) -> Result<Zeroizing<String>> {
+        let mut line = Zeroizing::new(String::new());
+        if self.0.read_line(&mut line)? == 0 {
+            return Err(CliError::MissingInput);
+        }
+        let len = line.trim_end_matches(['\r', '\n']).len();
+        line.truncate(len);
+        Ok(line)
+    }
+}
+
+pub struct Context<'a> {
+    pub vault_path: PathBuf,
+    pub key_store: &'a dyn SecretKeyStore,
+    pub kdf: KdfParams,
+    pub secrets: &'a mut dyn SecretInput,
+    pub out: &'a mut dyn Write,
+}
+
+/// `%APPDATA%\Sarout\vault.db`, next to the Secret Key file.
+pub fn default_vault_path() -> Result<PathBuf> {
+    let appdata =
+        std::env::var_os("APPDATA").ok_or(CliError::Usage("APPDATA is not set; pass --vault"))?;
+    Ok(PathBuf::from(appdata).join("Sarout").join("vault.db"))
+}
+
+pub fn run(command: Command, ctx: &mut Context) -> Result<()> {
+    match command {
+        Command::Init => init(ctx),
+        Command::Unlock => {
+            let (vault, _) = open(ctx)?;
+            let count = vault.list_items()?.len();
+            writeln!(
+                ctx.out,
+                "Unlocked {}: {count} items",
+                ctx.vault_path.display()
+            )?;
+            Ok(())
+        }
+        Command::Add(args) => add(ctx, args),
+        Command::List => list(ctx),
+        Command::Get { id, show } => get(ctx, id, show),
+        Command::Edit(args) => edit(ctx, args),
+        Command::Rm { id } => {
+            let (mut vault, _) = open(ctx)?;
+            vault.delete_item(id)?;
+            writeln!(ctx.out, "Deleted {id}")?;
+            Ok(())
+        }
+        Command::Gen(args) => gen_password(ctx, &args),
+        Command::Passwd => passwd(ctx),
+    }
+}
+
+fn init(ctx: &mut Context) -> Result<()> {
+    // Checked before the prompts so nobody types a new password for nothing; create() still refuses
+    // to overwrite if the file appears in between.
+    if ctx.vault_path.exists() {
+        return Err(Error::AlreadyExists.into());
+    }
+    let password = read_new(ctx.secrets, "New master password: ")?;
+    check_master_password(&password)?;
+    // The key is stored before the vault is created: the other order could leave a vault whose key
+    // was never saved.
+    let secret_key = match ctx.key_store.load()? {
+        Some(key) => key,
+        None => {
+            let key = SecretKey::generate()?;
+            ctx.key_store.save(&key)?;
+            key
+        }
+    };
+    if let Some(dir) = ctx
+        .vault_path
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+    {
+        std::fs::create_dir_all(dir)?;
+    }
+    LockedVault::create(&ctx.vault_path, &password, &secret_key, ctx.kdf, VAULT_NAME)?;
+    writeln!(ctx.out, "Created {}", ctx.vault_path.display())?;
+    writeln!(ctx.out)?;
+    writeln!(ctx.out, "Emergency kit. Your Secret Key is:")?;
+    writeln!(ctx.out)?;
+    writeln!(ctx.out, "    {}", secret_key.to_kit_string().as_str())?;
+    writeln!(ctx.out)?;
+    writeln!(
+        ctx.out,
+        "Write it down and keep it somewhere safe. Opening this vault on another device needs it \
+         and your master password, and Sarout can't recover either."
+    )?;
+    Ok(())
+}
+
+fn add(ctx: &mut Context, args: AddArgs) -> Result<()> {
+    let (mut vault, _) = open(ctx)?;
+    let (vault_id, _) = vault
+        .vaults()?
+        .into_iter()
+        .next()
+        .ok_or(Error::UnsupportedFormat)?;
+    let data = if args.note {
+        let mut note = Note::default();
+        note.title = args.title;
+        note.notes = args.notes.unwrap_or_default();
+        note.created_at = now_ms();
+        ItemData::Note(note)
+    } else {
+        let mut password = if args.generate {
+            generate(&GeneratorOptions::default(), None)?
+        } else {
+            read_new(ctx.secrets, "Item password: ")?
+        };
+        let mut login = Login::default();
+        login.title = args.title;
+        login.username = args.username.unwrap_or_default();
+        login.urls = args.url;
+        login.notes = args.notes.unwrap_or_default();
+        login.password = std::mem::take(&mut *password);
+        login.created_at = now_ms();
+        ItemData::Login(login)
+    };
+    let id = vault.add_item(vault_id, &data)?;
+    writeln!(ctx.out, "{id}")?;
+    Ok(())
+}
+
+fn list(ctx: &mut Context) -> Result<()> {
+    let (vault, _) = open(ctx)?;
+    for item in vault.list_items()? {
+        match &item.data {
+            ItemData::Login(login) => writeln!(
+                ctx.out,
+                "{}  login  {}  {}",
+                item.id,
+                printable(&login.title),
+                printable(&login.username)
+            )?,
+            ItemData::Note(note) => {
+                writeln!(ctx.out, "{}  note   {}", item.id, printable(&note.title))?
+            }
+        }
+    }
+    Ok(())
+}
+
+fn get(ctx: &mut Context, id: Uuid, show: bool) -> Result<()> {
+    let (vault, _) = open(ctx)?;
+    let item = vault.get_item(id)?;
+    let out = &mut *ctx.out;
+    writeln!(out, "id:        {}", item.id)?;
+    writeln!(out, "revision:  {}", item.revision)?;
+    match &item.data {
+        ItemData::Login(login) => {
+            writeln!(out, "type:      login")?;
+            writeln!(out, "title:     {}", printable(&login.title))?;
+            writeln!(out, "username:  {}", printable(&login.username))?;
+            for url in &login.urls {
+                writeln!(out, "url:       {}", printable(url))?;
+            }
+            if show {
+                writeln!(out, "password:  {}", printable(&login.password))?;
+            } else {
+                writeln!(out, "password:  ******** (--show to print it)")?;
+            }
+            writeln!(
+                out,
+                "history:   {} old passwords",
+                login.password_history.len()
+            )?;
+            if !login.notes.is_empty() {
+                writeln!(out, "notes:\n{}", printable_multiline(&login.notes))?;
+            }
+        }
+        ItemData::Note(note) => {
+            writeln!(out, "type:      note")?;
+            writeln!(out, "title:     {}", printable(&note.title))?;
+            writeln!(out, "notes:\n{}", printable_multiline(&note.notes))?;
+        }
+    }
+    Ok(())
+}
+
+fn edit(ctx: &mut Context, args: EditArgs) -> Result<()> {
+    let changes_login_only =
+        args.username.is_some() || !args.url.is_empty() || args.password || args.generate;
+    if args.title.is_none() && args.notes.is_none() && !changes_login_only {
+        return Err(CliError::Usage("nothing to change"));
+    }
+    let (mut vault, _) = open(ctx)?;
+    let mut item = vault.get_item(args.id)?;
+    match &mut item.data {
+        ItemData::Login(login) => {
+            if let Some(title) = args.title {
+                login.title = title;
+            }
+            if let Some(username) = args.username {
+                login.username = username;
+            }
+            if !args.url.is_empty() {
+                login.urls = args.url;
+            }
+            if let Some(notes) = args.notes {
+                login.notes = notes;
+            }
+            if args.generate {
+                login.password =
+                    std::mem::take(&mut *generate(&GeneratorOptions::default(), None)?);
+            } else if args.password {
+                login.password =
+                    std::mem::take(&mut *read_new(ctx.secrets, "New item password: ")?);
+            }
+        }
+        ItemData::Note(note) => {
+            if changes_login_only {
+                return Err(CliError::Usage("a note has no username, URLs or password"));
+            }
+            if let Some(title) = args.title {
+                note.title = title;
+            }
+            if let Some(notes) = args.notes {
+                note.notes = notes;
+            }
+        }
+    }
+    vault.update_item(args.id, &item.data)?;
+    writeln!(ctx.out, "Updated {}", args.id)?;
+    Ok(())
+}
+
+fn gen_password(ctx: &mut Context, args: &GenArgs) -> Result<()> {
+    let options = if args.passphrase {
+        let defaults = PassphraseOptions::default();
+        GeneratorOptions::Passphrase(PassphraseOptions {
+            words: args.words.unwrap_or(defaults.words),
+            separator: args.separator.unwrap_or(defaults.separator),
+            capitalize: args.capitalize,
+        })
+    } else {
+        GeneratorOptions::Characters(CharacterOptions {
+            length: args.length.unwrap_or(CharacterOptions::default().length),
+            upper: !args.no_upper,
+            lower: !args.no_lower,
+            digits: !args.no_digits,
+            symbols: !args.no_symbols,
+            exclude_lookalikes: !args.allow_lookalikes,
+        })
+    };
+    let password = generate(&options, args.max_length)?;
+    writeln!(ctx.out, "{}", password.as_str())?;
+    Ok(())
+}
+
+fn passwd(ctx: &mut Context) -> Result<()> {
+    let (mut vault, secret_key) = open(ctx)?;
+    let password = read_new(ctx.secrets, "New master password: ")?;
+    check_master_password(&password)?;
+    vault.change_password(&password, &secret_key, ctx.kdf)?;
+    writeln!(ctx.out, "Master password changed")?;
+    Ok(())
+}
+
+fn open(ctx: &mut Context) -> Result<(UnlockedVault, SecretKey)> {
+    if !ctx.vault_path.exists() {
+        return Err(CliError::NoVault(ctx.vault_path.clone()));
+    }
+    let locked = LockedVault::open(&ctx.vault_path)?;
+    // Loaded before the prompt, so a missing key fails before anyone types a password.
+    let secret_key = ctx.key_store.load()?.ok_or(Error::MissingSecretKey)?;
+    let password = ctx.secrets.read("Master password: ")?;
+    let vault = locked.unlock(&password, &secret_key, &ctx.kdf)?;
+    Ok((vault, secret_key))
+}
+
+fn read_new(secrets: &mut dyn SecretInput, prompt: &str) -> Result<Zeroizing<String>> {
+    let first = secrets.read(prompt)?;
+    if secrets.confirms() {
+        let again = secrets.read("Repeat to confirm: ")?;
+        if *first != *again {
+            return Err(CliError::Mismatch);
+        }
+    }
+    Ok(first)
+}
+
+fn check_master_password(password: &str) -> Result<()> {
+    if password.chars().count() < MIN_MASTER_PASSWORD_CHARS {
+        return Err(CliError::WeakPassword);
+    }
+    Ok(())
+}
+
+// Item fields can come from imports; control characters would let them drive the terminal
+// (escape sequences) or forge extra output lines.
+fn printable(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() { '\u{FFFD}' } else { c })
+        .collect()
+}
+
+fn printable_multiline(text: &str) -> String {
+    text.lines().map(printable).collect::<Vec<_>>().join("\n")
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests;
