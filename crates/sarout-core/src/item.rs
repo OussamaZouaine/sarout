@@ -1,0 +1,109 @@
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+use zeroize::{Zeroize, ZeroizeOnDrop};
+
+/// Item plaintext, stored encrypted as JSON (docs/PLAN.md section 6).
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop, Debug)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ItemData {
+    Login(Login),
+    Note(Note),
+}
+
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+pub struct Login {
+    pub title: String,
+    #[serde(default)]
+    pub urls: Vec<String>,
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub password: String,
+    #[serde(default)]
+    pub totp: Option<String>,
+    #[serde(default)]
+    pub notes: String,
+    #[serde(default)]
+    pub password_history: Vec<PasswordChange>,
+    #[serde(default)]
+    pub created_at: i64,
+}
+
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+pub struct Note {
+    pub title: String,
+    #[serde(default)]
+    pub notes: String,
+    #[serde(default)]
+    pub created_at: i64,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+pub struct PasswordChange {
+    pub password: String,
+    pub changed_at: i64,
+}
+
+// Item contents never appear in Debug output (security rule 2), not even titles or usernames.
+impl fmt::Debug for Login {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Login").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for Note {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Note").finish_non_exhaustive()
+    }
+}
+
+impl fmt::Debug for PasswordChange {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PasswordChange").finish_non_exhaustive()
+    }
+}
+
+impl ItemData {
+    pub fn title(&self) -> &str {
+        match self {
+            ItemData::Login(login) => &login.title,
+            ItemData::Note(note) => &note.title,
+        }
+    }
+}
+
+/// A decrypted item with its plaintext row metadata.
+#[derive(Clone, Debug)]
+pub struct Item {
+    pub id: Uuid,
+    pub vault_id: Uuid,
+    pub revision: u64,
+    pub updated_at: i64,
+    pub data: ItemData,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn json_matches_the_documented_shape() {
+        let mut login = Login::default();
+        login.title = "Example".into();
+        login.urls = vec!["https://example.com".into()];
+        login.username = "example-user".into();
+        login.password = "pw".into();
+        let data = ItemData::Login(login);
+        let json: serde_json::Value = serde_json::to_value(&data).unwrap();
+        assert_eq!(json["type"], "login");
+        assert_eq!(json["username"], "example-user");
+        assert_eq!(json["password_history"], serde_json::json!([]));
+        assert_eq!(json["totp"], serde_json::Value::Null);
+
+        let note: ItemData =
+            serde_json::from_str(r#"{"type":"note","title":"t","future_field":1}"#).unwrap();
+        assert_eq!(note.title(), "t");
+    }
+}
