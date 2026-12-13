@@ -17,7 +17,7 @@ hkdf = "0.13.0"
 # Not used directly: hkdf has no zeroize feature, so this turns it on for the HMAC state hkdf keeps (feature unification).
 hmac = { version = "0.13.0", default-features = false, features = ["zeroize"] }
 psl = "2.1.278"
-rusqlite ={ version = "0.44.0", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 secrecy = "0.10.3"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
