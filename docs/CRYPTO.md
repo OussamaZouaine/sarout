@@ -22,7 +22,7 @@ AAD and HKDF inputs are concatenations (`||`) of fixed-width fields, so no input
    - the first 26 characters encode the 128 key bits, most significant bit first, followed by 2 zero bits
    - the last 4 characters are a checksum: the first 20 bits of SHA-256(`secret_key`), most significant bit first, so a typo is caught on entry
 
-   Example: `SR1-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`. Input is case-insensitive and ignores dashes and spaces. Input with the wrong prefix, the wrong length, non-zero padding bits or a wrong checksum is rejected.
+   Example: `SR1-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`. Input is case-insensitive and ignores dashes and spaces. After the `SR1` prefix, it follows Crockford's decoding: `I` and `L` read as `1`, `O` as `0`; `U` is invalid. Input with the wrong prefix, the wrong length, non-zero padding bits or a wrong checksum is rejected.
 2. Store `secret_key` in `%APPDATA%\Sarout\secret.key`, protected with DPAPI (current user scope). Store its public id in `meta.secret_key_id`:
    ```
    secret_key_id = hex(HKDF-SHA256(ikm = secret_key, salt = none,
