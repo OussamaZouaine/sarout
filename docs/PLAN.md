@@ -92,10 +92,23 @@ sarout/
 
 `suite = 1` means Argon2id + HKDF-SHA256 + XChaCha20-Poly1305.
 
+### Byte encoding
+
+AAD and HKDF inputs are concatenations (`||`) of fixed-width fields, so no input can be parsed two ways:
+- labels such as `"sarout/item/v1"`: their ASCII bytes, no terminator (each label is a constant)
+- `suite`: u16 little-endian (2 bytes)
+- `revision`: u64 little-endian (8 bytes)
+- UUIDs: the 16 raw bytes in RFC 9562 order, never the 36-character string
+
 ### Account setup
 
-1. Generate `secret_key` = 16 random bytes. Show it to the user as `SR1-` + base32 groups (e.g. `SR1-XXXXX-XXXXX-...`) in an emergency kit (text now, QR code later).
-2. Store `secret_key` in `%APPDATA%\Sarout\secret.key`, protected with DPAPI (current user scope).
+1. Generate `secret_key` = 16 random bytes. Show it to the user in an emergency kit (text now, QR code later) as `SR1-` + 30 Crockford base32 characters in groups of 5: 26 characters encode the key, the last 4 are a checksum (the first 20 bits of SHA-256(`secret_key`)) so a typo is caught on entry. Example: `SR1-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`. Input is case-insensitive and ignores dashes and spaces.
+2. Store `secret_key` in `%APPDATA%\Sarout\secret.key`, protected with DPAPI (current user scope). Store its public id in `meta.secret_key_id`:
+   ```
+   secret_key_id = hex(HKDF-SHA256(ikm = secret_key, salt = none,
+                                   info = "sarout/secret-key-id/v1", len = 8))
+   ```
+   On unlock, a mismatch returns `WrongSecretKey` before running Argon2. This reveals nothing useful: the key has 128 bits.
 3. Generate `kdf_salt` = 16 random bytes.
 4. Derive the key-encryption key (KEK):
    ```
@@ -104,14 +117,19 @@ sarout/
    kek    = HKDF-SHA256(ikm = pw_key || secret_key, salt = kdf_salt,
                         info = "sarout/kek/v1", len = 32)
    ```
-   Calibrate Argon2 so unlock takes ~0.5–1 s on the dev machine. Store the parameters in `meta` so they can be raised later.
+   These parameters are fixed defaults, not calibrated at runtime: a slow machine at setup time must not weaken the vault. Phase 1 benchmarks unlock on the dev machine; if it falls far outside ~0.5–1 s, change the defaults here first. The parameters are stored in `meta` so they can be raised later. They are not authenticated, but tampering with them only yields a wrong KEK, so unlock fails closed.
 5. Create the default vault: `vault_key` = 32 random bytes.
 6. Wrap the vault key:
    ```
    wrapped_vault_key = XChaCha20-Poly1305(kek, nonce, vault_key,
-                       aad = "sarout/vault-key/v1" || vault_id)
+                       aad = "sarout/vault-key/v1" || suite || vault_id)
    ```
-7. Zeroize `pw_key`, `kek` and the plaintext `vault_key` (except the in-memory unlocked copy).
+7. Encrypt the vault name with that vault's own key, so a vault carries its name with it if it is shared later:
+   ```
+   name_ct = XChaCha20-Poly1305(vault_key, nonce, name (UTF-8),
+             aad = "sarout/vault-name/v1" || suite || vault_id)
+   ```
+8. Zeroize `pw_key`, `kek` and the plaintext `vault_key` (except the in-memory unlocked copy).
 
 ### Unlock
 
@@ -122,16 +140,20 @@ Re-derive the KEK and unwrap every vault key. If authentication fails, the passw
 ```
 item_ct = XChaCha20-Poly1305(vault_key, nonce = 24 random bytes,
           plaintext = item JSON (UTF-8),
-          aad = "sarout/item/v1" || suite || vault_id || item_id)
+          aad = "sarout/item/v1" || suite || vault_id || item_id || revision)
 ```
+
+`revision` is in the AAD so the plaintext revision can't be changed without breaking decryption. That matters for sync: merge picks the higher revision, so a forged revision on an old ciphertext would otherwise win.
+
+**Known limit (rollback):** whoever can write `vault.db` can still put back a whole old row (old revision with its old ciphertext), or mark an item deleted. Locally that needs write access to the user's files, which the threat model already excludes. Before sync ships (Phase 5), add an authenticated vault manifest (item ids, revisions and tombstones, under the vault key) that is checked on unlock.
 
 ### Changing the master password
 
-Derive a new KEK with a new salt and re-wrap the vault keys only. Items are untouched.
+Derive a new KEK with a new salt and re-wrap the vault keys only. Items are untouched. The new salt, the parameters and every re-wrapped key are written in one SQLite transaction, so a crash can't leave a mix of old and new.
 
 ### Upgrading the KDF
 
-After a successful unlock, if the stored parameters are below the current defaults, re-derive and re-wrap.
+After a successful unlock, if the stored parameters are below the current defaults, re-derive and re-wrap, in one transaction as above.
 
 ---
 
@@ -265,10 +287,13 @@ Every request carries an `id`; responses echo it. If the vault is locked, the re
   - respects `max_length`
 - Origin matching: URL → eTLD+1 (PSL); only `https` (and `http://localhost` in dev builds) matches.
 - CLI commands: `init`, `unlock` (interactive), `add`, `list`, `get`, `edit`, `rm`, `gen`, `passwd`.
+  - No session: each command is its own process and asks for the master password again. A session would need a background process holding keys. `unlock` only checks the credentials.
+  - Tests and scripts pass the password with `--password-stdin`, never an argument or an environment variable.
 
 **Acceptance**
 - Round-trip tests: create → add → lock → unlock → read gives identical items.
-- Wrong password, wrong Secret Key, a tampered ciphertext, a swapped item row or a swapped vault key each fail with an error, never garbage.
+- Wrong password, wrong Secret Key, a tampered ciphertext, a swapped item row, an edited `revision` or a swapped vault key each fail with an error, never garbage.
+- A Secret Key typed with one wrong character is rejected by the checksum.
 - Nonces are unique across 100k encryptions (test).
 - Generator distribution test (chi-square on character frequency).
 - `cargo clippy -D warnings` and `cargo test` pass. No secret appears in any `Debug` output (test with a sentinel string).
