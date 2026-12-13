@@ -42,7 +42,7 @@ This file is the plan for building it. Work through the phases in order. Each ph
 3. **Zeroize** keys and decrypted items on lock, on drop and on app exit.
 4. **All randomness from the OS CSPRNG** (`rand::rngs::OsRng` / `getrandom`). Use a fresh 24-byte nonce for every encryption.
 5. **The extension never gets the vault key**, and never gets passwords for any origin except the tab's own.
-6. **Origin comes from the browser** (`sender.tab.url` / `sender.origin` in the background script), never from content-script messages. Matching uses eTLD+1 via the Public Suffix List and happens in the Rust core.
+6. **Origin comes from the browser** (`sender.tab.url` / `sender.origin` in the background script), never from content-script messages. Matching uses eTLD+1 via the Public Suffix List and happens in the Rust core (rules in [ORIGIN.md](ORIGIN.md)).
 7. **No autofill without a user gesture.** Never fill hidden or invisible fields.
 8. **Fail closed:** any decryption or authentication error = refuse. Don't fall back.
 9. **No localhost HTTP/WebSocket servers.**
