@@ -336,6 +336,21 @@ fn control_characters_are_not_printed() {
 }
 
 #[test]
+fn bidi_and_invisible_characters_are_not_printed() {
+    let h = Harness::new();
+    h.init();
+    h.add_login(
+        "Bank\u{202E}lapyap\u{200B}\u{2066}x\u{2069}",
+        "item-password",
+    );
+    let list = h.run(&["list"], &[MASTER]).unwrap();
+    for c in ['\u{202E}', '\u{200B}', '\u{2066}', '\u{2069}'] {
+        assert!(!list.contains(c), "{c:?}");
+    }
+    assert!(list.contains("Bank\u{FFFD}lapyap\u{FFFD}\u{FFFD}x\u{FFFD}"));
+}
+
+#[test]
 fn a_shown_password_with_control_characters_says_so() {
     let h = Harness::new();
     h.init();

@@ -500,9 +500,24 @@ fn printable(text: &str) -> Zeroizing<String> {
     let mut clean = Zeroizing::new(String::with_capacity(text.len() * 3));
     clean.extend(
         text.chars()
-            .map(|c| if c.is_control() { '\u{FFFD}' } else { c }),
+            .map(|c| if is_unsafe_to_print(c) { '\u{FFFD}' } else { c }),
     );
     clean
+}
+
+// Bidi overrides and isolates reorder the rest of the line and zero-width characters hide, so an
+// imported title could make a `list` line read like another item.
+fn is_unsafe_to_print(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{061C}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{2064}'
+                | '\u{2066}'..='\u{2069}'
+                | '\u{FEFF}'
+        )
 }
 
 fn printable_multiline(text: &str) -> Zeroizing<String> {
