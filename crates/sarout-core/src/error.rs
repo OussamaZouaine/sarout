@@ -35,6 +35,8 @@ pub enum Error {
     Io(#[from] std::io::Error),
     #[error("Secret Key storage failed: {0}")]
     KeyStore(String),
+    #[error("invalid generator options: {0}")]
+    InvalidGeneratorOptions(&'static str),
 }
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
