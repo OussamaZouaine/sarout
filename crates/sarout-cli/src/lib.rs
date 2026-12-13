@@ -176,12 +176,19 @@ pub struct Lines<R>(pub R);
 
 impl<R: BufRead> SecretInput for Lines<R> {
     fn read(&mut self, _prompt: &str) -> Result<Zeroizing<String>> {
-        let mut line = Zeroizing::new(String::new());
+        // Sized up front so read_line doesn't reallocate and free unwiped partial copies. The
+        // locked stdin's own buffer still holds the raw bytes until the process exits.
+        let mut line = Zeroizing::new(String::with_capacity(1024));
         if self.0.read_line(&mut line)? == 0 {
             return Err(CliError::MissingInput);
         }
         let len = line.trim_end_matches(['\r', '\n']).len();
         line.truncate(len);
+        // A file saved as "UTF-8 with BOM" starts with U+FEFF, which would become part of the
+        // master password and never match what the user types at a prompt.
+        if line.starts_with('\u{FEFF}') {
+            line.drain(..'\u{FEFF}'.len_utf8());
+        }
         Ok(line)
     }
 }

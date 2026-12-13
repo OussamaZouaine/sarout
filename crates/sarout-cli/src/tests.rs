@@ -223,6 +223,14 @@ fn stdin_running_out_is_an_error() {
 }
 
 #[test]
+fn a_byte_order_mark_is_not_part_of_the_password() {
+    let h = Harness::new();
+    // A UTF-8 file saved "with BOM" and piped into --password-stdin.
+    h.run(&["init"], &[&format!("\u{FEFF}{MASTER}")]).unwrap();
+    assert!(h.run(&["unlock"], &[MASTER]).is_ok());
+}
+
+#[test]
 fn typed_new_secrets_must_match() {
     let h = Harness::new();
     let mut typed = Typed(Lines(Cursor::new(format!("{MASTER}\n{MASTER}x\n"))));
