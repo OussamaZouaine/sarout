@@ -81,13 +81,45 @@ impl LockedVault {
         vault_name: &str,
     ) -> Result<UnlockedVault> {
         let path = path.as_ref();
+        // Fails fast before the slow KDF; persist_noclobber below is what actually guards against overwriting.
         if path.exists() {
             return Err(Error::AlreadyExists);
         }
-        let mut conn = Connection::open_with_flags(
-            path,
-            OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE,
-        )?;
+        let dir = match path.parent() {
+            Some(dir) if !dir.as_os_str().is_empty() => dir,
+            _ => Path::new("."),
+        };
+        // Built in a temp file and moved into place last, so a failure part-way never leaves a broken vault.
+        // The TempPath deletes the file if anything below returns early.
+        let tmp = tempfile::Builder::new()
+            .prefix(".sarout-new-")
+            .tempfile_in(dir)?
+            .into_temp_path();
+        let (vault_id, vault_key) = Self::build(&tmp, password, secret_key, params, vault_name)?;
+        tmp.persist_noclobber(path).map_err(|e| {
+            if e.error.kind() == std::io::ErrorKind::AlreadyExists {
+                Error::AlreadyExists
+            } else {
+                Error::Io(e.error)
+            }
+        })?;
+
+        Ok(UnlockedVault {
+            path: path.to_path_buf(),
+            conn: connect(path)?,
+            keys: HashMap::from([(vault_id, vault_key)]),
+        })
+    }
+
+    // Closes its connection before returning, so the file can be renamed on Windows.
+    fn build(
+        tmp: &Path,
+        password: &str,
+        secret_key: &SecretKey,
+        params: KdfParams,
+        vault_name: &str,
+    ) -> Result<(Uuid, Key)> {
+        let mut conn = Connection::open_with_flags(tmp, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         conn.pragma_update(None, "foreign_keys", true)?;
 
         let salt = crypto::random_array::<SALT_LEN>()?;
@@ -114,13 +146,8 @@ impl LockedVault {
         )?;
         insert_vault(&tx, &kek, &vault_id, &vault_key, vault_name)?;
         tx.commit()?;
-
-        let keys = HashMap::from([(vault_id, vault_key)]);
-        Ok(UnlockedVault {
-            path: path.to_path_buf(),
-            conn,
-            keys,
-        })
+        conn.close().map_err(|(_, e)| Error::Database(e))?;
+        Ok((vault_id, vault_key))
     }
 
     /// Opens an existing vault file without unlocking it.
@@ -853,6 +880,25 @@ mod tests {
         // Still unlocks with the same password after the re-wrap, and a weaker target never downgrades.
         let v = reopen(&f).unwrap();
         assert_eq!(read_meta(&v.conn).unwrap().params, stronger);
+    }
+
+    #[test]
+    fn failed_create_leaves_no_file_behind() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.db");
+        let sk = SecretKey::generate().unwrap();
+        let invalid = KdfParams {
+            mem_kib: u32::MAX,
+            ..TEST_KDF
+        };
+        assert!(matches!(
+            LockedVault::create(&path, PASSWORD, &sk, invalid, "x"),
+            Err(Error::UnsupportedFormat)
+        ));
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        LockedVault::create(&path, PASSWORD, &sk, TEST_KDF, "x").unwrap();
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[test]
