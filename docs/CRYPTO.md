@@ -1,0 +1,70 @@
+# Sarout crypto spec
+
+This is the source of truth for Sarout's cryptography. A crypto change starts here, then goes into code. The vault schema is in [PLAN.md section 6](PLAN.md#6-vault-schema), and the threat model in [PLAN.md section 2](PLAN.md#2-threat-model).
+
+## Suite 1
+
+`suite = 1` means Argon2id + HKDF-SHA256 + XChaCha20-Poly1305.
+
+## Byte encoding
+
+AAD and HKDF inputs are concatenations (`||`) of fixed-width fields, so no input can be parsed two ways:
+- labels such as `"sarout/item/v1"`: their ASCII bytes, no terminator (each label is a constant)
+- `suite`: u16 little-endian (2 bytes)
+- `revision`: u64 little-endian (8 bytes)
+- UUIDs: the 16 raw bytes in RFC 9562 order, never the 36-character string
+
+## Account setup
+
+1. Generate `secret_key` = 16 random bytes. Show it to the user in an emergency kit (text now, QR code later) as `SR1-` + 30 Crockford base32 characters in groups of 5: 26 characters encode the key, the last 4 are a checksum (the first 20 bits of SHA-256(`secret_key`)) so a typo is caught on entry. Example: `SR1-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`. Input is case-insensitive and ignores dashes and spaces.
+2. Store `secret_key` in `%APPDATA%\Sarout\secret.key`, protected with DPAPI (current user scope). Store its public id in `meta.secret_key_id`:
+   ```
+   secret_key_id = hex(HKDF-SHA256(ikm = secret_key, salt = none,
+                                   info = "sarout/secret-key-id/v1", len = 8))
+   ```
+   On unlock, a mismatch returns `WrongSecretKey` before running Argon2. This reveals nothing useful: the key has 128 bits.
+3. Generate `kdf_salt` = 16 random bytes.
+4. Derive the key-encryption key (KEK):
+   ```
+   pw_key = Argon2id(password = master_password (UTF-8, NFKC normalized),
+                     salt = kdf_salt, m = 262144 KiB, t = 3, p = 4, len = 32)
+   kek    = HKDF-SHA256(ikm = pw_key || secret_key, salt = kdf_salt,
+                        info = "sarout/kek/v1", len = 32)
+   ```
+   These parameters are fixed defaults, not calibrated at runtime: a slow machine at setup time must not weaken the vault. Phase 1 benchmarks unlock on the dev machine; if it falls far outside ~0.5–1 s, change the defaults here first. The parameters are stored in `meta` so they can be raised later. They are not authenticated, but tampering with them only yields a wrong KEK, so unlock fails closed.
+5. Create the default vault: `vault_key` = 32 random bytes.
+6. Wrap the vault key:
+   ```
+   wrapped_vault_key = XChaCha20-Poly1305(kek, nonce, vault_key,
+                       aad = "sarout/vault-key/v1" || suite || vault_id)
+   ```
+7. Encrypt the vault name with that vault's own key, so a vault carries its name with it if it is shared later:
+   ```
+   name_ct = XChaCha20-Poly1305(vault_key, nonce, name (UTF-8),
+             aad = "sarout/vault-name/v1" || suite || vault_id)
+   ```
+8. Zeroize `pw_key`, `kek` and the plaintext `vault_key` (except the in-memory unlocked copy).
+
+## Unlock
+
+Re-derive the KEK and unwrap every vault key. If authentication fails, the password or Secret Key is wrong: return `WrongCredentials`. Don't store a separate password verifier.
+
+## Item encryption
+
+```
+item_ct = XChaCha20-Poly1305(vault_key, nonce = 24 random bytes,
+          plaintext = item JSON (UTF-8),
+          aad = "sarout/item/v1" || suite || vault_id || item_id || revision)
+```
+
+`revision` is in the AAD so the plaintext revision can't be changed without breaking decryption. That matters for sync: merge picks the higher revision, so a forged revision on an old ciphertext would otherwise win.
+
+**Known limit (rollback):** whoever can write `vault.db` can still put back a whole old row (old revision with its old ciphertext), or mark an item deleted. Locally that needs write access to the user's files, which the threat model already excludes. Before sync ships (Phase 5), add an authenticated vault manifest (item ids, revisions and tombstones, under the vault key) that is checked on unlock.
+
+## Changing the master password
+
+Derive a new KEK with a new salt and re-wrap the vault keys only. Items are untouched. The new salt, the parameters and every re-wrapped key are written in one SQLite transaction, so a crash can't leave a mix of old and new.
+
+## Upgrading the KDF
+
+After a successful unlock, if the stored parameters are below the current defaults, re-derive and re-wrap, in one transaction as above.

@@ -21,7 +21,8 @@ pnpm install && pnpm lint && pnpm test
 ## Conventions
 
 - Commits: Conventional Commits, always signed off (`git commit -s`, DCO). No Claude attribution.
-- Crypto changes start in the spec (`docs/PLAN.md` section 5, later `docs/CRYPTO.md`), then code.
+- Crypto changes start in the spec (`docs/CRYPTO.md`), then code.
+- One branch and PR per slice (Phase 1 slices: crypto spec doc, crypto + vault core, generator, origin matching, CLI).
 - Work on a branch; `main` gets PRs.
 
 ## Gotchas
@@ -36,5 +37,5 @@ pnpm install && pnpm lint && pnpm test
 ## State (2026-12-13)
 
 - Phase 0 done and merged to `main`; CI green on GitHub. Still by hand: the GitHub settings in the README's maintainer notes.
-- Phase 1 starts by moving `docs/PLAN.md` section 5 into `docs/CRYPTO.md` (CONTRIBUTING already points there).
+- Phase 1: slice 1 (crypto spec moved to `docs/CRYPTO.md`) on branch `docs/crypto-spec`. Next: slice 2, crypto + vault core.
 - Crypto spec gaps 1-6 are settled in `docs/PLAN.md`. Still open, needed before Phases 3-4: which origin an iframe login matches (frame or top tab), and how "save generated password before submit" fits with `save_login`'s user prompt and where generator history lives.
