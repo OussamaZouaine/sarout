@@ -13,6 +13,12 @@ secret.key
 *.sarout
 .env*
 
+# Signing keys and certificates (Tauri updater, Windows code signing)
+*.key
+*.pem
+*.pfx
+*.p12
+
 # Editors and OS
 .vscode/
 .idea/
