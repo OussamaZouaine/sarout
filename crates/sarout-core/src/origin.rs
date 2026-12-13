@@ -43,7 +43,7 @@ impl Site {
 
     pub fn from_saved_url(url: &str) -> Option<Self> {
         let url = url.trim();
-        let parsed = if url.contains("://") {
+        let parsed = if has_scheme(url) {
             Url::parse(url)
         } else {
             Url::parse(&format!("https://{url}"))
@@ -64,6 +64,15 @@ impl Site {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+}
+
+// Only a `scheme://` at the very start counts: `?next=https://...` in a scheme-less URL is query.
+fn has_scheme(url: &str) -> bool {
+    url.split_once("://").is_some_and(|(scheme, _)| {
+        let mut chars = scheme.chars();
+        chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+            && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+    })
 }
 
 fn is_loopback(host: &Host<&str>) -> bool {
@@ -258,5 +267,15 @@ mod tests {
         ] {
             assert!(!github.matches_any(&[saved]), "{saved}");
         }
+    }
+
+    #[test]
+    fn saved_urls_with_a_url_in_the_query_still_match() {
+        assert!(
+            page("https://github.com/login")
+                .matches_any(&["github.com/login?return_to=https://github.com/settings"])
+        );
+        let local = Site::from_page_url("http://localhost:3000", PagePolicy::DEV).unwrap();
+        assert!(local.matches_any(&["localhost:3000/cb?u=http://x"]));
     }
 }
