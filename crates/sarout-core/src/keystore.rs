@@ -40,7 +40,7 @@ pub use dpapi::DpapiKeyStore;
 
 #[cfg(windows)]
 mod dpapi {
-    use std::fs::{self, OpenOptions};
+    use std::fs;
     use std::io::Write;
     use std::path::{Path, PathBuf};
 
@@ -99,28 +99,35 @@ mod dpapi {
         }
 
         fn save(&self, key: &SecretKey) -> Result<()> {
+            if self.path.exists() {
+                return Err(already_stored());
+            }
             let protected = protect(key.expose())?;
-            if let Some(dir) = self.path.parent() {
-                fs::create_dir_all(dir).map_err(io_error)?;
-            }
-            let mut file = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&self.path)
-                .map_err(|e| match e.kind() {
-                    std::io::ErrorKind::AlreadyExists => {
-                        Error::KeyStore("a Secret Key is already stored".into())
-                    }
-                    _ => io_error(e),
-                })?;
-            let written = file.write_all(&protected).and_then(|()| file.sync_all());
-            if let Err(e) = written {
-                drop(file);
-                let _ = fs::remove_file(&self.path);
-                return Err(io_error(e));
-            }
-            Ok(())
+            let dir = match self.path.parent() {
+                Some(dir) if !dir.as_os_str().is_empty() => dir,
+                _ => Path::new("."),
+            };
+            fs::create_dir_all(dir).map_err(io_error)?;
+
+            // Written to a temp file and moved into place only once complete: a crash mid-write must not
+            // leave a truncated key that can neither be loaded nor replaced.
+            let mut tmp = tempfile::Builder::new()
+                .prefix(".secret-key-")
+                .tempfile_in(dir)
+                .map_err(io_error)?;
+            tmp.write_all(&protected).map_err(io_error)?;
+            tmp.as_file().sync_all().map_err(io_error)?;
+            tmp.into_temp_path()
+                .persist_noclobber(&self.path)
+                .map_err(|e| match e.error.kind() {
+                    std::io::ErrorKind::AlreadyExists => already_stored(),
+                    _ => io_error(e.error),
+                })
         }
+    }
+
+    fn already_stored() -> Error {
+        Error::KeyStore("a Secret Key is already stored".into())
     }
 
     fn io_error(e: std::io::Error) -> Error {
@@ -212,6 +219,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = DpapiKeyStore::new(dir.path().join("nested").join("secret.key"));
         exercise(&store);
+        let leftovers = std::fs::read_dir(store.path().parent().unwrap())
+            .unwrap()
+            .count();
+        assert_eq!(leftovers, 1, "temp files left next to secret.key");
         let on_disk = std::fs::read(store.path()).unwrap();
         let key = store.load().unwrap().unwrap();
         assert!(
