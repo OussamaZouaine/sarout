@@ -19,7 +19,7 @@ The page must be `https`. With the dev policy (debug builds of the desktop app),
 
 ## Saved URLs
 
-Saved URLs are what the user typed. One without a scheme gets `https://` in front (`github.com`). Only `http` and `https` saved URLs count; the page check above already decides whether filling over `http` is allowed. A saved URL that doesn't parse or has no site matches nothing.
+Saved URLs are what the user typed. One without a scheme gets `https://` in front (`github.com`). If it then has user info, it was really another scheme written without `//` (`mailto:a@github.com`), and it matches nothing. Only `http` and `https` saved URLs count; the page check above already decides whether filling over `http` is allowed. A saved URL that doesn't parse or has no site matches nothing.
 
 ## Matching
 
