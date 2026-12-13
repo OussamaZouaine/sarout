@@ -35,7 +35,7 @@ pnpm install && pnpm lint && pnpm test
 - CI actions are pinned to commit SHAs; Dependabot bumps them.
 - Core tests use `crypto::TEST_KDF` (8 KiB, 1 pass): real Argon2 parameters make debug-build tests take minutes.
 - `ItemData`/`Login` zeroize on drop, so struct-update syntax and moving fields out of them don't compile; mutate a `Default` instead.
-- `gh` is installed at `C:\Program Files\GitHub CLI\gh.exe`; older shells may not have it on PATH.
+- `gh` is installed at `C:\Program Files\GitHub CLI\gh.exe`; older shells may not have it on PATH. In Windows PowerShell 5.1, pass PR bodies with `--body-file`: a `--body` containing double quotes gets split into extra arguments.
 
 ## State (2026-12-13)
 
