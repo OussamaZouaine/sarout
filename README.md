@@ -17,7 +17,7 @@ Sarout (ساروت, "key" in Moroccan Darija) is a local-first password manager 
 
 ## Building
 
-Sarout doesn't do anything yet: this is the empty workspace. The build plan is in [docs/PLAN.md](docs/PLAN.md).
+So far Sarout has its core library and a development CLI; the desktop app and the extension come next. The build plan is in [docs/PLAN.md](docs/PLAN.md).
 
 Requirements (Windows):
 - Rust stable, with the MSVC toolchain
@@ -31,6 +31,21 @@ pnpm install
 pnpm --filter sarout-extension build          # Chrome
 pnpm --filter sarout-extension build:firefox  # Firefox
 ```
+
+### Development CLI
+
+The `sarout` CLI keeps the vault in `%APPDATA%\Sarout\vault.db` (`--vault PATH` to change it) and the Secret Key next to it, protected with DPAPI. There is no session: every command asks for the master password. Build it in release mode, because Argon2 is slow in debug builds.
+
+```sh
+cargo build --release -p sarout-cli
+target/release/sarout init                        # prints your Secret Key (emergency kit)
+target/release/sarout add --title Example --username me --url example.com
+target/release/sarout list
+target/release/sarout get <id> --show
+target/release/sarout gen --passphrase
+```
+
+Scripts pass secrets with `--password-stdin`: one per line, in the order they're asked for (the master password first). Run `sarout help` for every command.
 
 ## Contributing
 
