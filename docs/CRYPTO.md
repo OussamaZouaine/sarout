@@ -4,7 +4,9 @@ This is the source of truth for Sarout's cryptography. A crypto change starts he
 
 ## Suite 1
 
-`suite = 1` means Argon2id + HKDF-SHA256 + XChaCha20-Poly1305.
+`suite = 1` means Argon2id + HKDF-SHA256 + XChaCha20-Poly1305, with 256-bit keys.
+
+Every encryption, including key wraps, uses a fresh 24-byte nonce from the OS CSPRNG, stored next to its ciphertext.
 
 ## Byte encoding
 
@@ -16,7 +18,11 @@ AAD and HKDF inputs are concatenations (`||`) of fixed-width fields, so no input
 
 ## Account setup
 
-1. Generate `secret_key` = 16 random bytes. Show it to the user in an emergency kit (text now, QR code later) as `SR1-` + 30 Crockford base32 characters in groups of 5: 26 characters encode the key, the last 4 are a checksum (the first 20 bits of SHA-256(`secret_key`)) so a typo is caught on entry. Example: `SR1-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`. Input is case-insensitive and ignores dashes and spaces.
+1. Generate `secret_key` = 16 random bytes. Show it to the user in an emergency kit (text now, QR code later) as `SR1-` + 30 Crockford base32 characters in groups of 5:
+   - the first 26 characters encode the 128 key bits, most significant bit first, followed by 2 zero bits
+   - the last 4 characters are a checksum: the first 20 bits of SHA-256(`secret_key`), most significant bit first, so a typo is caught on entry
+
+   Example: `SR1-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX`. Input is case-insensitive and ignores dashes and spaces. Input with the wrong prefix, the wrong length, non-zero padding bits or a wrong checksum is rejected.
 2. Store `secret_key` in `%APPDATA%\Sarout\secret.key`, protected with DPAPI (current user scope). Store its public id in `meta.secret_key_id`:
    ```
    secret_key_id = hex(HKDF-SHA256(ikm = secret_key, salt = none,
@@ -58,6 +64,8 @@ item_ct = XChaCha20-Poly1305(vault_key, nonce = 24 random bytes,
 ```
 
 `revision` is in the AAD so the plaintext revision can't be changed without breaking decryption. That matters for sync: merge picks the higher revision, so a forged revision on an old ciphertext would otherwise win.
+
+If an item or vault name fails to decrypt, return an error naming the item or vault id. Never return partial or unauthenticated plaintext, and never skip the row silently.
 
 **Known limit (rollback):** whoever can write `vault.db` can still put back a whole old row (old revision with its old ciphertext), or mark an item deleted. Locally that needs write access to the user's files, which the threat model already excludes. Before sync ships (Phase 5), add an authenticated vault manifest (item ids, revisions and tombstones, under the vault key) that is checked on unlock.
 
