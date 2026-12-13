@@ -2,11 +2,13 @@
 
 mod crypto;
 mod error;
+mod item;
 mod keystore;
 mod secret_key;
 
 pub use crypto::KdfParams;
 pub use error::{Error, Result};
+pub use item::{Item, ItemData, Login, Note, PasswordChange};
 #[cfg(windows)]
 pub use keystore::DpapiKeyStore;
 pub use keystore::{MemoryKeyStore, SecretKeyStore};
