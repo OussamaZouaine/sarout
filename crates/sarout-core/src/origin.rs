@@ -44,11 +44,15 @@ impl Site {
     pub fn from_saved_url(url: &str) -> Option<Self> {
         let url = url.trim();
         let parsed = if has_scheme(url) {
-            Url::parse(url)
+            Url::parse(url).ok()?
         } else {
-            Url::parse(&format!("https://{url}"))
-        }
-        .ok()?;
+            let parsed = Url::parse(&format!("https://{url}")).ok()?;
+            // `mailto:a@github.com` would otherwise parse as user info plus host `github.com`.
+            if !parsed.username().is_empty() || parsed.password().is_some() {
+                return None;
+            }
+            parsed
+        };
         if !matches!(parsed.scheme(), "http" | "https") {
             return None;
         }
@@ -267,6 +271,20 @@ mod tests {
         ] {
             assert!(!github.matches_any(&[saved]), "{saved}");
         }
+    }
+
+    #[test]
+    fn other_schemes_without_slashes_do_not_match() {
+        let github = page("https://github.com");
+        for saved in [
+            "mailto:a@github.com",
+            "javascript:443@github.com",
+            "user:pw@github.com",
+        ] {
+            assert_eq!(Site::from_saved_url(saved), None, "{saved}");
+            assert!(!github.matches_any(&[saved]), "{saved}");
+        }
+        assert!(github.matches_any(&["https://user@github.com"]));
     }
 
     #[test]
