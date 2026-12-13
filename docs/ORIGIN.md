@@ -1,0 +1,26 @@
+# Sarout origin matching spec
+
+This decides which saved logins a page may see. It runs in the Rust core (`crates/sarout-core/src/origin.rs`), never in the extension, and the page URL always comes from the browser (`sender.tab.url` / `sender.origin`), never from a content script ([PLAN.md section 3](PLAN.md#3-security-rules-apply-in-every-phase), rules 5 and 6).
+
+## Site
+
+A URL's **site** is its registrable domain (eTLD+1) under the Public Suffix List, including the list's private section, so `alice.github.io` and `bob.github.io` are different sites while `login.example.co.uk` and `example.co.uk` are the same.
+
+- Hosts are parsed by the WHATWG URL rules (`url` crate): lowercased, IDN converted to punycode, IPv4 forms normalized. A look-alike domain such as `gіthub.com` (Cyrillic `і`) becomes a different punycode site and never matches `github.com`.
+- One trailing dot is dropped (`example.com.` is `example.com`).
+- An IP address is its own site (`192.168.1.1`, `[::1]`), compared exactly.
+- `localhost` is its own site.
+- A host that is itself a public suffix (`github.io`, `co.uk`) or a single label other than `localhost` (`intranet`) has no site and matches nothing.
+- Ports, paths, queries, fragments and user info are ignored (`https://github.com@evil.com` is `evil.com`).
+
+## Page URL
+
+The page must be `https`. With the dev policy (debug builds of the desktop app), `http` is also allowed when the host is loopback (`localhost`, `127.0.0.1`, `[::1]`). Anything else (`http` on the internet, `file:`, `data:`, extension pages) is refused with an error, so nothing is listed or filled.
+
+## Saved URLs
+
+Saved URLs are what the user typed. One without a scheme gets `https://` in front (`github.com`). Only `http` and `https` saved URLs count; the page check above already decides whether filling over `http` is allowed. A saved URL that doesn't parse or has no site matches nothing.
+
+## Matching
+
+A login matches a page when any of its saved URLs has the same site as the page. `get_login` checks the match again before returning a password.
