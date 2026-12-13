@@ -320,14 +320,15 @@ impl UnlockedVault {
     pub fn update_item(&mut self, id: Uuid, data: &ItemData) -> Result<()> {
         let current = self.get_item(id)?;
         let mut data = data.clone();
-        if let (ItemData::Login(old), ItemData::Login(new)) = (&current.data, &mut data)
-            && old.password != new.password
-            && !old.password.is_empty()
-        {
-            new.password_history.push(PasswordChange {
-                password: old.password.clone(),
-                changed_at: now_ms(),
-            });
+        // The stored history wins over the caller's copy, so an update built from a fresh Login can't erase it.
+        if let (ItemData::Login(old), ItemData::Login(new)) = (&current.data, &mut data) {
+            new.password_history = old.password_history.clone();
+            if old.password != new.password && !old.password.is_empty() {
+                new.password_history.push(PasswordChange {
+                    password: old.password.clone(),
+                    changed_at: now_ms(),
+                });
+            }
         }
 
         let key = self
@@ -799,6 +800,19 @@ mod tests {
             1,
             "unchanged password added history"
         );
+
+        // An update built from scratch (empty history) must not erase what is stored.
+        f.vault.update_item(a, &login("A", "newer")).unwrap();
+        let latest = f.vault.get_item(a).unwrap();
+        let ItemData::Login(l) = &latest.data else {
+            panic!("not a login")
+        };
+        let history: Vec<&str> = l
+            .password_history
+            .iter()
+            .map(|c| c.password.as_str())
+            .collect();
+        assert_eq!(history, ["old", "new"]);
     }
 
     #[test]
