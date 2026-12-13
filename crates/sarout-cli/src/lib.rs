@@ -11,7 +11,7 @@ use sarout_core::{
     PassphraseOptions, SecretKey, SecretKeyStore, UnlockedVault, generate,
 };
 use uuid::Uuid;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 const MIN_MASTER_PASSWORD_CHARS: usize = 8;
 const VAULT_NAME: &str = "Personal";
@@ -369,23 +369,23 @@ fn edit(ctx: &mut Context, args: EditArgs) -> Result<()> {
     match &mut item.data {
         ItemData::Login(login) => {
             if let Some(title) = args.title {
-                login.title = title;
+                replace(&mut login.title, title);
             }
             if let Some(username) = args.username {
-                login.username = username;
+                replace(&mut login.username, username);
             }
             if !args.url.is_empty() {
-                login.urls = args.url;
+                replace(&mut login.urls, args.url);
             }
             if let Some(notes) = args.notes {
-                login.notes = notes;
+                replace(&mut login.notes, notes);
             }
             if args.generate {
-                login.password =
-                    std::mem::take(&mut *generate(&GeneratorOptions::default(), None)?);
+                let mut password = generate(&GeneratorOptions::default(), None)?;
+                replace(&mut login.password, std::mem::take(&mut *password));
             } else if args.password {
-                login.password =
-                    std::mem::take(&mut *read_new(ctx.secrets, "New item password: ")?);
+                let mut password = read_new(ctx.secrets, "New item password: ")?;
+                replace(&mut login.password, std::mem::take(&mut *password));
             }
         }
         ItemData::Note(note) => {
@@ -393,10 +393,10 @@ fn edit(ctx: &mut Context, args: EditArgs) -> Result<()> {
                 return Err(CliError::Usage("a note has no username, URLs or password"));
             }
             if let Some(title) = args.title {
-                note.title = title;
+                replace(&mut note.title, title);
             }
             if let Some(notes) = args.notes {
-                note.notes = notes;
+                replace(&mut note.notes, notes);
             }
         }
     }
@@ -458,6 +458,13 @@ fn read_new(secrets: &mut dyn SecretInput, prompt: &str) -> Result<Zeroizing<Str
         }
     }
     Ok(first)
+}
+
+// Item fields are plain Strings: `ZeroizeOnDrop` on the item only wipes what they hold when the item
+// is dropped, so a value assigned over would be freed unwiped.
+fn replace<T: Zeroize>(field: &mut T, value: T) {
+    field.zeroize();
+    *field = value;
 }
 
 fn check_master_password(password: &str) -> Result<()> {
