@@ -40,5 +40,7 @@ pnpm install && pnpm lint && pnpm test
 ## State (2026-12-13)
 
 - Phase 0 and Phase 1 slice 1 (`docs/CRYPTO.md`) are merged. GitHub repo settings (README maintainer notes) are still to be set by hand.
-- Phase 1 slice 2 (crypto + vault core in `crates/sarout-core`) is on branch `feat/core-crypto-vault`. Public API: `LockedVault`/`UnlockedVault`, `SecretKey`, `SecretKeyStore` (`MemoryKeyStore`, `DpapiKeyStore`), `ItemData`. Next slices: generator, origin matching, CLI.
+- Phase 1 slice 2 (crypto + vault core in `crates/sarout-core`): PR #2, branch `feat/core-crypto-vault`, CI green, awaiting merge. Public API: `LockedVault`/`UnlockedVault`, `SecretKey`, `SecretKeyStore` (`MemoryKeyStore`, `DpapiKeyStore`), `ItemData`. Argon2 defaults are t = 8 (~0.5 s). Next slices, one branch + PR each: 3 generator, 4 origin matching, 5 CLI.
+- Workflow per slice: branch from `main` → small commits → pre-push review (Opus subagent, `code-review` medium) → fix findings in own commits → `gh pr create` → watch CI → user merges (rebase merge, delete branch).
+- Core invariants to keep: writes of new files go through a temp file + `persist_noclobber`; `update_item` keeps stored password history and unknown `extra` fields.
 - Still open, needed before Phases 3-4: which origin an iframe login matches (frame or top tab), and how "save generated password before submit" fits with `save_login`'s user prompt and where generator history lives.
