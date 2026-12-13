@@ -30,7 +30,7 @@ pub struct KdfParams {
 impl KdfParams {
     pub const DEFAULT: Self = Self {
         mem_kib: 262_144,
-        iterations: 3,
+        iterations: 8,
         parallelism: 4,
     };
 
@@ -283,6 +283,16 @@ mod tests {
         let a = derive_kek("\u{212B}", &sk, &salt, &FAST).unwrap();
         let b = derive_kek("\u{00C5}", &sk, &salt, &FAST).unwrap();
         assert_eq!(a.expose_secret(), b.expose_secret());
+    }
+
+    // docs/CRYPTO.md asks for ~0.5–1 s per unlock. Run: cargo test -p sarout-core --release -- --ignored --nocapture
+    #[test]
+    #[ignore = "benchmark: run in release mode"]
+    fn benchmark_default_kdf() {
+        let sk = SecretKey::from_bytes([3; SecretKey::LEN]);
+        let start = std::time::Instant::now();
+        derive_kek("pw", &sk, &[0; SALT_LEN], &KdfParams::DEFAULT).unwrap();
+        println!("default KDF took {:?}", start.elapsed());
     }
 
     #[test]
