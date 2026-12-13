@@ -1,0 +1,8 @@
+[package]
+name = "sarout-core"
+description = "Crypto, vault model, storage, password generator and origin matching for Sarout"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true

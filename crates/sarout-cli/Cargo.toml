@@ -1,0 +1,15 @@
+[package]
+name = "sarout-cli"
+description = "Development and test CLI for Sarout"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "sarout"
+path = "src/main.rs"
+
+[dependencies]
+sarout-core = { path = "../sarout-core" }
