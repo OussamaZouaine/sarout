@@ -76,3 +76,18 @@ Derive a new KEK with a new salt and re-wrap the vault keys only. Items are unto
 ## Upgrading the KDF
 
 After a successful unlock, if the stored parameters are below the current defaults, re-derive and re-wrap, in one transaction as above.
+
+## Password generator
+
+Every choice is a uniform index drawn from the OS CSPRNG with rejection sampling: draw a u32 `x`, accept it only if `x < floor(2^32 / n) * n`, and use `x mod n`. Plain `x mod n` would favour the first values (modulo bias).
+
+**Characters** (default 20; allowed 4–256):
+- classes: upper `A–Z`, lower `a–z`, digits `0–9`, symbols `!#$%&*+-.:=?@^_~` (no quotes, backslash, backtick, space or angle brackets, which some sites and shells reject)
+- excluding look-alikes (on by default) removes `0 O 1 l I`
+- each character is drawn from the union of the selected classes. A password that misses a selected class is thrown away and drawn again, so the result is uniform over the passwords that contain every class.
+
+**Passphrases** (default 5 words; allowed 3–20): words from the [EFF large wordlist](https://www.eff.org/dice) (7,776 words, about 12.9 bits each), joined by a separator (default `-`; ASCII punctuation or space), optionally capitalized.
+
+**`max_length`** (the field's `maxlength`): a character password is shortened to it, but a `max_length` below 4 is an error. A passphrase longer than it is thrown away and drawn again, so the result is uniform over the passphrases that fit. If the shortest possible passphrase can't fit, or nothing fits after 10,000 draws, generation fails instead of returning something weaker than asked.
+
+The output is ASCII, so its length is the same in bytes, characters and UTF-16 units (what HTML `maxlength` counts).
