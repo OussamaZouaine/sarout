@@ -19,6 +19,15 @@ allow = [
 ]
 confidence-threshold = 0.93
 
+# Tauri pulls these MPL-2.0 crates (file-level copyleft, unmodified, GPL-3.0 compatible); allowed per crate, not globally.
+exceptions = [
+  { crate = "cssparser", allow = ["MPL-2.0"] },
+  { crate = "cssparser-macros", allow = ["MPL-2.0"] },
+  { crate = "dtoa-short", allow = ["MPL-2.0"] },
+  { crate = "option-ext", allow = ["MPL-2.0"] },
+  { crate = "selectors", allow = ["MPL-2.0"] },
+]
+
 [licenses.private]
 ignore = true
 
