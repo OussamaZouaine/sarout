@@ -92,7 +92,6 @@ mod win {
         }
     }
 
-    /// Places `text` and returns the sequence number it got.
     pub fn write(text: &str) -> Result<u32, String> {
         // Sized up front so collecting never reallocates and leaves an unzeroized copy behind.
         let mut wide = Zeroizing::new(Vec::with_capacity(text.len() + 1));
@@ -128,7 +127,6 @@ mod win {
         Ok(unsafe { GetClipboardSequenceNumber() })
     }
 
-    /// Empties the clipboard if its sequence number is still `seq`, that is, nobody copied since.
     pub fn clear_if(seq: u32) {
         let Ok(_open) = Open::new() else { return };
         // SAFETY: the clipboard is open on this thread; checking while it is open means no other
@@ -148,7 +146,6 @@ mod win {
         }
     }
 
-    /// Copies `bytes` into a global memory block and hands it to the open clipboard.
     fn set(format: u32, bytes: &[u8]) -> Result<(), String> {
         // SAFETY: the block is `bytes.len()` long, locked before the copy and unlocked after.
         // SetClipboardData takes ownership on success; on failure the block is still ours to free.
