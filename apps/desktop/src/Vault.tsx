@@ -1,5 +1,6 @@
 import {
   IconAlertTriangle,
+  IconCheck,
   IconLock,
   IconNote,
   IconPlus,
@@ -36,6 +37,7 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
   const [mode, setMode] = useState<Mode>({ kind: 'view' });
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<{ what: string; n: number } | null>(null);
+  const [announce, setAnnounce] = useState('');
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const detailTitle = useRef<HTMLHeadingElement>(null);
@@ -80,6 +82,17 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
   useEffect(() => {
     if (selectedId) document.getElementById(`item-${selectedId}`)?.scrollIntoView({ block: 'nearest' });
   }, [selectedId]);
+
+  // Emptied first so a second identical message is read out again.
+  useEffect(() => {
+    setAnnounce('');
+    if (!copied) return;
+    const timer = setTimeout(
+      () => setAnnounce(`${copied.what} copied. The clipboard clears in 30 seconds.`),
+      100,
+    );
+    return () => clearTimeout(timer);
+  }, [copied]);
 
   const onCopied = (what: string) => setCopied((c) => ({ what, n: (c?.n ?? 0) + 1 }));
 
@@ -352,8 +365,23 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
       </div>
 
       <p role="status" className="sr-only">
-        {copied ? `${copied.what} copied. The clipboard clears in 30 seconds.` : ''}
+        {announce}
       </p>
+      {copied && (
+        // The status line above speaks for it.
+        <div
+          key={copied.n}
+          aria-hidden
+          className="toast-in pointer-events-none fixed inset-x-0 bottom-5 mx-auto w-fit overflow-hidden rounded-2xl border bg-popover text-sm text-popover-foreground shadow-lg"
+        >
+          <div className="flex items-center gap-2 px-4 py-2.5">
+            <IconCheck className="size-4 text-primary" />
+            <span className="font-medium">{copied.what} copied</span>
+            <span className="text-muted-foreground">· clears in 30 s</span>
+          </div>
+          <div className="drain h-0.5 bg-primary" />
+        </div>
+      )}
     </main>
   );
 }

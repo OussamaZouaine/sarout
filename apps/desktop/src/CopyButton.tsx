@@ -45,7 +45,7 @@ export function CopyButton({ label, what, icon: CopyIcon, copy, onCopied, onErro
       disabled={disabled}
       onClick={onClick}
     >
-      {shown ? <IconCheck aria-hidden /> : <CopyIcon aria-hidden />}
+      {shown ? <IconCheck key={copies} aria-hidden className="pop-in" /> : <CopyIcon aria-hidden />}
     </Button>
   );
 }
