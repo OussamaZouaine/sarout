@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 
+mod account;
 mod crypto;
 mod error;
 mod generator;
@@ -9,6 +10,9 @@ mod origin;
 mod secret_key;
 mod vault;
 
+pub use account::{
+    DEFAULT_VAULT_NAME, MIN_MASTER_PASSWORD_CHARS, check_master_password, create_account,
+};
 pub use crypto::KdfParams;
 pub use error::{Error, Result};
 pub use generator::{CharacterOptions, GeneratorOptions, PassphraseOptions, generate};

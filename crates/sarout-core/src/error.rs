@@ -19,6 +19,11 @@ pub enum Error {
     ItemNotFound(Uuid),
     #[error("vault {0} not found")]
     VaultNotFound(Uuid),
+    #[error(
+        "the master password must be at least {} characters",
+        crate::MIN_MASTER_PASSWORD_CHARS
+    )]
+    WeakPassword,
     #[error("a vault already exists at this path")]
     AlreadyExists,
     #[error("not a Sarout vault, or an unsupported format or parameters")]
