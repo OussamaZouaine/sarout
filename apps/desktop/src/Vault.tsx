@@ -64,7 +64,10 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
       (filter === 'all' || i.kind === filter) &&
       (!q || i.title.toLowerCase().includes(q) || i.subtitle.toLowerCase().includes(q)),
   );
-  const selected = shown.find((i) => i.id === selectedId) ?? null;
+  // From all items, not `shown`: an item just saved stays in the details even when the filter or
+  // search hides it in the list (and a pending focus move to it can't fire later).
+  const selected = items?.find((i) => i.id === selectedId) ?? null;
+  const selectedShown = selected && shown.includes(selected);
   const viewing = mode.kind === 'view';
 
   useEffect(() => {
@@ -269,7 +272,7 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
             onKeyDown={(e) => {
               if (e.key === 'ArrowDown' && shown.length) {
                 e.preventDefault();
-                if (!selected) select(shown[0].id);
+                if (!selectedShown) select(shown[0].id);
                 list.current?.focus();
               }
             }}
@@ -333,7 +336,7 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
               role="listbox"
               aria-label="Items"
               tabIndex={0}
-              aria-activedescendant={selected ? `item-${selected.id}` : undefined}
+              aria-activedescendant={selectedShown ? `item-${selected.id}` : undefined}
               onKeyDown={onListKey}
               className="group/list min-h-0 flex-1 overflow-y-auto px-2 pb-2 outline-none"
             >
