@@ -177,7 +177,7 @@ fn init_refuses_weak_passwords_and_existing_vaults() {
     let h = Harness::new();
     assert!(matches!(
         h.run(&["init"], &["short"]),
-        Err(CliError::WeakPassword)
+        Err(CliError::Core(Error::WeakPassword))
     ));
     assert!(!h.vault_path().exists());
     h.init();

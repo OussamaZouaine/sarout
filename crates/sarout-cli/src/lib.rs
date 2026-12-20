@@ -8,13 +8,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use clap::{Args, Parser, Subcommand};
 use sarout_core::{
     CharacterOptions, Error, GeneratorOptions, ItemData, KdfParams, LockedVault, Login, Note,
-    PassphraseOptions, SecretKey, SecretKeyStore, UnlockedVault, generate,
+    PassphraseOptions, SecretKey, SecretKeyStore, UnlockedVault, check_master_password,
+    create_account, generate,
 };
 use uuid::Uuid;
 use zeroize::{Zeroize, Zeroizing};
-
-const MIN_MASTER_PASSWORD_CHARS: usize = 8;
-const VAULT_NAME: &str = "Personal";
 
 #[derive(Debug, Parser)]
 #[command(
@@ -141,8 +139,6 @@ pub enum CliError {
     MissingInput,
     #[error("the passwords don't match")]
     Mismatch,
-    #[error("the master password must be at least {MIN_MASTER_PASSWORD_CHARS} characters")]
-    WeakPassword,
     #[error("{0}")]
     Usage(&'static str),
 }
@@ -240,25 +236,7 @@ fn init(ctx: &mut Context) -> Result<()> {
         return Err(Error::AlreadyExists.into());
     }
     let password = read_new(ctx.secrets, "New master password: ")?;
-    check_master_password(&password)?;
-    // The key is stored before the vault is created: the other order could leave a vault whose key
-    // was never saved.
-    let secret_key = match ctx.key_store.load()? {
-        Some(key) => key,
-        None => {
-            let key = SecretKey::generate()?;
-            ctx.key_store.save(&key)?;
-            key
-        }
-    };
-    if let Some(dir) = ctx
-        .vault_path
-        .parent()
-        .filter(|dir| !dir.as_os_str().is_empty())
-    {
-        std::fs::create_dir_all(dir)?;
-    }
-    LockedVault::create(&ctx.vault_path, &password, &secret_key, ctx.kdf, VAULT_NAME)?;
+    let (_, secret_key) = create_account(&ctx.vault_path, &password, ctx.key_store, ctx.kdf)?;
     writeln!(ctx.out, "Created {}", ctx.vault_path.display())?;
     writeln!(ctx.out)?;
     writeln!(ctx.out, "Emergency kit. Your Secret Key is:")?;
@@ -480,13 +458,6 @@ fn read_new(secrets: &mut dyn SecretInput, prompt: &str) -> Result<Zeroizing<Str
 fn replace<T: Zeroize>(field: &mut T, value: T) {
     field.zeroize();
     *field = value;
-}
-
-fn check_master_password(password: &str) -> Result<()> {
-    if password.chars().count() < MIN_MASTER_PASSWORD_CHARS {
-        return Err(CliError::WeakPassword);
-    }
-    Ok(())
 }
 
 // Item fields can come from imports; control characters would let them drive the terminal
