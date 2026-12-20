@@ -1,4 +1,4 @@
-import { IconAlertTriangle, IconArrowLeft, IconEye, IconEyeOff } from '@tabler/icons-react';
+import { IconAlertTriangle, IconArrowLeft, IconEye, IconEyeOff, IconWand } from '@tabler/icons-react';
 import { invoke } from '@tauri-apps/api/core';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -14,6 +14,7 @@ import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
+import { Generator } from './Generator';
 import { type ItemData, blankItem } from './items';
 
 type Target = { id: string } | { kind: ItemData['type'] };
@@ -24,6 +25,7 @@ export function ItemForm({ target, onBack }: { target: Target; onBack: () => voi
     'kind' in target ? blankItem(target.kind) : null,
   );
   const [reveal, setReveal] = useState(false);
+  const [generating, setGenerating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -140,7 +142,26 @@ export function ItemForm({ target, onBack }: { target: Target; onBack: () => voi
                       >
                         {reveal ? <IconEyeOff aria-hidden /> : <IconEye aria-hidden />}
                       </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        aria-label="Generate a password"
+                        aria-expanded={generating}
+                        onClick={() => setGenerating(!generating)}
+                      >
+                        <IconWand aria-hidden />
+                      </Button>
                     </div>
+                    {generating && (
+                      <Generator
+                        onUse={(password) => {
+                          patch({ password });
+                          setReveal(true);
+                          setGenerating(false);
+                        }}
+                      />
+                    )}
                   </Field>
                 </>
               )}
