@@ -25,12 +25,18 @@ export function ItemDetail({
 }) {
   const [data, setData] = useState<ItemData | null>(null);
   const [reveal, setReveal] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let stale = false;
+    setFailed(false);
     invoke<ItemData>('get_item', { id: item.id })
       .then((d) => !stale && setData(d))
-      .catch((e: unknown) => !stale && onError(String(e)));
+      .catch((e: unknown) => {
+        if (stale) return;
+        setFailed(true);
+        onError(String(e));
+      });
     return () => {
       stale = true;
     };
@@ -67,7 +73,8 @@ export function ItemDetail({
       </header>
 
       {!data ? (
-        <Spinner aria-label="Loading the item" />
+        // The vault's error alert says why.
+        failed ? null : <Spinner aria-label="Loading the item" />
       ) : (
         <dl className="divide-y rounded-2xl border bg-card">
           {login && (
