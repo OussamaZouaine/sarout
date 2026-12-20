@@ -27,6 +27,7 @@ export type ItemSummary = {
   title: string;
   subtitle: string;
   has_password: boolean;
+  updated_at: number;
 };
 
 // The backend stamps `created_at` on add.

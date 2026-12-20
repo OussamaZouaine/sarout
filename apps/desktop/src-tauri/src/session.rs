@@ -93,6 +93,8 @@ pub struct ItemSummary {
     pub title: String,
     pub subtitle: String,
     pub has_password: bool,
+    /// Unix milliseconds of the last save.
+    pub updated_at: i64,
 }
 
 pub fn summaries(vault: &UnlockedVault) -> Result<Vec<ItemSummary>, Error> {
@@ -110,6 +112,7 @@ pub fn summaries(vault: &UnlockedVault) -> Result<Vec<ItemSummary>, Error> {
                 title: item.data.title().to_owned(),
                 subtitle,
                 has_password,
+                updated_at: item.updated_at,
             }
         })
         .collect();
@@ -332,6 +335,7 @@ mod tests {
         assert_eq!(titles, ["alpha", "Zeta"]);
         assert_eq!(list[1].subtitle, "ann");
         assert!(list[1].has_password && !list[0].has_password);
+        assert!(list.iter().all(|s| s.updated_at > 0));
         assert!(
             !serde_json::to_string(&list)
                 .unwrap()
