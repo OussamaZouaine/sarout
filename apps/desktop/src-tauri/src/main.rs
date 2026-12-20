@@ -174,15 +174,22 @@ fn main() {
         .manage(Clipboard::default())
         .setup(|app| {
             autolock::start(app.handle().clone());
-            tray::build(app.handle())?;
+            // Not fatal: at sign-in the taskbar may not be up yet. Without a tray, closing quits.
+            if let Err(e) = tray::build(app.handle()) {
+                eprintln!("no tray icon: {e}");
+            }
             Ok(())
         })
-        // Closing hides to the tray: the app keeps running for auto-lock, the clipboard clear and,
-        // later, the browser extension. Quit is in the tray menu.
+        // With a tray, closing hides the window and locks: the app keeps running for the browser
+        // extension, but a closed window must not leave the vault open. Quit is in the tray menu.
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
+                let app = window.app_handle();
+                if app.try_state::<tray::Tray>().is_some() {
+                    api.prevent_close();
+                    let _ = window.hide();
+                    tray::lock_in_background(app, autolock::Reason::Closed);
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
