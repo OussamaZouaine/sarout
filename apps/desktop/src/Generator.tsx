@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { Secret } from './Secret';
 
 // Mirrors core's `GeneratorOptions` (`#[serde(tag = "kind")]`).
 type Options =
@@ -194,9 +195,9 @@ export function Generator({ onUse }: { onUse: (password: string) => void }) {
           aria-label="Generated password"
           // <output> is a live region by default; reading every regenerated password aloud is noise.
           aria-live="off"
-          className="min-w-0 flex-1 rounded-xl bg-background px-3 py-2 font-mono text-sm break-all"
+          className="min-w-0 flex-1 rounded-xl bg-background px-3 py-2 text-sm"
         >
-          {shown || '—'}
+          {shown ? <Secret value={shown} /> : '—'}
         </output>
         <Button
           type="button"
