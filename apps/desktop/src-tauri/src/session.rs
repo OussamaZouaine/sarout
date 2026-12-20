@@ -44,8 +44,15 @@ pub fn create(
         std::fs::create_dir_all(dir)?;
     }
     std::fs::write(&marker, b"")?;
-    let (vault, secret_key) = create_account(path, password, key_store, kdf)?;
-    Ok((vault, secret_key.to_kit_string()))
+    match create_account(path, password, key_store, kdf) {
+        Ok((vault, secret_key)) => Ok((vault, secret_key.to_kit_string())),
+        Err(e) => {
+            // No vault came of it, so no kit is pending; a stray marker would show a kit at the
+            // first unlock of a vault made later (say by `sarout init`) whose kit was confirmed.
+            let _ = std::fs::remove_file(&marker);
+            Err(e)
+        }
+    }
 }
 
 /// Unlocks the vault. Returns the emergency kit string too while the kit is still unconfirmed.
@@ -124,6 +131,29 @@ mod tests {
         let err = unlock(&path, "wrong horse battery", &keys, FAST_KDF).unwrap_err();
 
         assert!(matches!(err, Error::WrongCredentials));
+    }
+
+    struct BrokenKeyStore;
+
+    impl SecretKeyStore for BrokenKeyStore {
+        fn load(&self) -> Result<Option<sarout_core::SecretKey>, Error> {
+            Ok(None)
+        }
+        fn save(&self, _: &sarout_core::SecretKey) -> Result<(), Error> {
+            Err(Error::KeyStore("broken".into()))
+        }
+    }
+
+    #[test]
+    fn a_failed_create_leaves_no_marker() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.db");
+
+        let err = create(&path, PASSWORD, &BrokenKeyStore, FAST_KDF).unwrap_err();
+
+        assert!(matches!(err, Error::KeyStore(_)));
+        assert!(!kit_pending_marker(&path).exists());
+        assert!(!path.exists());
     }
 
     #[test]
