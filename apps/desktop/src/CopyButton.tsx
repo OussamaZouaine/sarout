@@ -4,16 +4,14 @@ import { Button } from '@/components/ui/button';
 
 type Props = {
   label: string;
-  // Announced after a copy, such as "Password".
   what: string;
   icon: Icon;
   copy: () => Promise<unknown>;
-  // Gets null after a copy, so an earlier copy error goes away.
-  onResult: (error: string | null) => void;
+  onError: (message: string) => void;
   disabled?: boolean;
 };
 
-export function CopyButton({ label, what, icon: CopyIcon, copy, onResult, disabled }: Props) {
+export function CopyButton({ label, what, icon: CopyIcon, copy, onError, disabled }: Props) {
   // A count, not a flag, so a second copy restarts the check mark's timer.
   const [copies, setCopies] = useState(0);
   const [shown, setShown] = useState(false);
@@ -28,11 +26,8 @@ export function CopyButton({ label, what, icon: CopyIcon, copy, onResult, disabl
   // Returning the promise keeps the ui-sdk Button pending until the backend answers.
   function onClick() {
     return copy().then(
-      () => {
-        onResult(null);
-        setCopies((n) => n + 1);
-      },
-      (e: unknown) => onResult(String(e)),
+      () => setCopies((n) => n + 1),
+      (e: unknown) => onError(String(e)),
     );
   }
 
