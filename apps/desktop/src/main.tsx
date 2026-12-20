@@ -29,7 +29,10 @@ function App() {
   const [screen, setScreen] = useState<Screen>({ kind: 'loading' });
 
   useEffect(() => {
-    invoke<boolean>('vault_exists')
+    // A page reload (F5) restarts the UI on a locked screen while the backend may still hold the
+    // unlocked vault, so lock first to make the two agree.
+    invoke('lock')
+      .then(() => invoke<boolean>('vault_exists'))
       .then((exists) => setScreen({ kind: exists ? 'locked' : 'onboarding' }))
       .catch((e: unknown) => setScreen({ kind: 'error', message: String(e) }));
   }, []);
