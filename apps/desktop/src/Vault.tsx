@@ -135,7 +135,8 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
   useEffect(() => {
     function onKey(e: globalThis.KeyboardEvent) {
       if (!e.ctrlKey || e.altKey || e.metaKey) return;
-      const key = e.key.toLowerCase();
+      // The physical key, so Ctrl+L still locks on an Arabic or Cyrillic layout.
+      const key = e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : '';
       const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
       if (key === 'f' && !e.shiftKey) {
         search.current?.focus();
