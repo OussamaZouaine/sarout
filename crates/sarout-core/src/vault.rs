@@ -51,6 +51,15 @@ CREATE TABLE items (
 );
 ";
 
+/// `%APPDATA%\Sarout\vault.db`, next to the Secret Key file. `None` if `APPDATA` is not set.
+pub fn default_vault_path() -> Option<PathBuf> {
+    Some(
+        PathBuf::from(std::env::var_os("APPDATA")?)
+            .join("Sarout")
+            .join("vault.db"),
+    )
+}
+
 /// A vault file whose keys are not in memory.
 #[derive(Debug, Clone)]
 pub struct LockedVault {

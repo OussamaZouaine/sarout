@@ -201,11 +201,8 @@ pub struct Context<'a> {
     pub out: &'a mut dyn Write,
 }
 
-/// `%APPDATA%\Sarout\vault.db`, next to the Secret Key file.
 pub fn default_vault_path() -> Result<PathBuf> {
-    let appdata =
-        std::env::var_os("APPDATA").ok_or(CliError::Usage("APPDATA is not set; pass --vault"))?;
-    Ok(PathBuf::from(appdata).join("Sarout").join("vault.db"))
+    sarout_core::default_vault_path().ok_or(CliError::Usage("APPDATA is not set; pass --vault"))
 }
 
 pub fn run(command: Command, ctx: &mut Context) -> Result<()> {
