@@ -6,6 +6,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { CopyButton } from './CopyButton';
 import type { ItemData, ItemSummary } from './items';
 import { Monogram } from './Monogram';
+import { Secret } from './Secret';
 
 const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -89,7 +90,7 @@ export function ItemDetail({
                 {!login.password ? (
                   <Empty />
                 ) : reveal ? (
-                  <span className="font-mono break-all">{login.password}</span>
+                  <Secret value={login.password} />
                 ) : (
                   <>
                     <span aria-hidden className="tracking-widest">
