@@ -38,14 +38,27 @@ const CHARACTER_SETS = [
   ['exclude_lookalikes', 'No look-alikes (0 O 1 l I)'],
 ] as const;
 
+const DRAFTS = { length: '20', words: '5', separator: '-' };
+
+const isWholeNumber = (text: string) => /^\d+$/.test(text.trim());
+
 export function Generator({ onUse }: { onUse: (password: string) => void }) {
   const [options, setOptions] = useState<Options>(CHARACTERS);
+  // What the user typed; it reaches `options` only once it is a whole number, so the command never
+  // gets text serde can't parse into a usize, and core gives the range errors.
+  const [draft, setDraft] = useState(DRAFTS);
   const [round, setRound] = useState(0);
   const [value, setValue] = useState('');
+  const [pending, setPending] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const numberText = options.kind === 'characters' ? draft.length : draft.words;
+  const invalidNumber = !isWholeNumber(numberText);
+
   useEffect(() => {
+    if (invalidNumber) return;
     let stale = false;
+    setPending(true);
     invoke<string>('generate_password', { options })
       .then((v) => {
         if (stale) return;
@@ -56,15 +69,24 @@ export function Generator({ onUse }: { onUse: (password: string) => void }) {
         if (stale) return;
         setValue('');
         setError(String(e));
-      });
+      })
+      .finally(() => !stale && setPending(false));
     return () => {
       stale = true;
     };
-  }, [options, round]);
+  }, [options, round, invalidNumber]);
 
   function set(change: Partial<Options>) {
     setOptions((o) => ({ ...o, ...change }) as Options);
   }
+
+  function setNumber(key: 'length' | 'words', text: string) {
+    setDraft((d) => ({ ...d, [key]: text }));
+    if (isWholeNumber(text)) set({ [key]: Number(text) });
+  }
+
+  const shown = invalidNumber ? '' : value;
+  const shownError = invalidNumber ? 'Enter a whole number.' : error;
 
   return (
     <div
@@ -76,7 +98,7 @@ export function Generator({ onUse }: { onUse: (password: string) => void }) {
         if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault();
       }}
     >
-      <div className="flex gap-2" role="radiogroup" aria-label="Kind">
+      <div className="flex gap-2">
         {(
           [
             ['characters', 'Characters', CHARACTERS],
@@ -88,9 +110,12 @@ export function Generator({ onUse }: { onUse: (password: string) => void }) {
             type="button"
             size="sm"
             variant={options.kind === kind ? 'default' : 'outline'}
-            role="radio"
-            aria-checked={options.kind === kind}
-            onClick={() => options.kind !== kind && setOptions(defaults)}
+            aria-pressed={options.kind === kind}
+            onClick={() => {
+              if (options.kind === kind) return;
+              setOptions(defaults);
+              setDraft(DRAFTS);
+            }}
           >
             {label}
           </Button>
@@ -107,8 +132,8 @@ export function Generator({ onUse }: { onUse: (password: string) => void }) {
               min={4}
               max={256}
               className="w-24"
-              value={String(options.length)}
-              onValueChange={(v) => set({ length: Number(v) })}
+              value={draft.length}
+              onValueChange={(v) => setNumber('length', v)}
             />
           </Field>
           <div className="flex flex-wrap gap-x-4 gap-y-2">
@@ -134,8 +159,8 @@ export function Generator({ onUse }: { onUse: (password: string) => void }) {
               min={3}
               max={20}
               className="w-20"
-              value={String(options.words)}
-              onValueChange={(v) => set({ words: Number(v) })}
+              value={draft.words}
+              onValueChange={(v) => setNumber('words', v)}
             />
           </Field>
           <Field orientation="horizontal" className="w-auto">
@@ -144,9 +169,13 @@ export function Generator({ onUse }: { onUse: (password: string) => void }) {
               id="gen-separator"
               className="w-14"
               maxLength={1}
-              value={options.separator}
-              // Core takes exactly one char; an empty field falls back to a space.
-              onValueChange={(v) => set({ separator: v || ' ' })}
+              value={draft.separator}
+              // Core takes exactly one char; an empty field means a space. The field keeps what was typed,
+              // or maxLength would count the stand-in space and block the next character.
+              onValueChange={(v) => {
+                setDraft((d) => ({ ...d, separator: v }));
+                set({ separator: v || ' ' });
+              }}
             />
           </Field>
           <Field orientation="horizontal" className="w-auto">
@@ -167,7 +196,7 @@ export function Generator({ onUse }: { onUse: (password: string) => void }) {
           aria-live="off"
           className="min-w-0 flex-1 rounded-xl bg-background px-3 py-2 font-mono text-sm break-all"
         >
-          {value || '—'}
+          {shown || '—'}
         </output>
         <Button
           type="button"
@@ -178,11 +207,11 @@ export function Generator({ onUse }: { onUse: (password: string) => void }) {
         >
           <IconRefresh aria-hidden />
         </Button>
-        <Button type="button" disabled={!value} onClick={() => onUse(value)}>
+        <Button type="button" disabled={!shown || pending} onClick={() => onUse(shown)}>
           Use
         </Button>
       </div>
-      {error && <FieldError>{error}</FieldError>}
+      {shownError && <FieldError>{shownError}</FieldError>}
     </div>
   );
 }
