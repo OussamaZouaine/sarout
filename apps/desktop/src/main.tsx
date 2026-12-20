@@ -5,7 +5,10 @@ import { createRoot } from 'react-dom/client';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Spinner } from '@/components/ui/spinner';
 import { Logo } from './Logo';
+import { EmergencyKit } from './EmergencyKit';
 import { Onboarding } from './Onboarding';
+import { Unlock } from './Unlock';
+import { Vault } from './Vault';
 import './index.css';
 
 // The theme's dark tokens hang off a .dark class, not the media query, so follow the OS here.
@@ -14,31 +17,53 @@ const applyTheme = () => document.documentElement.classList.toggle('dark', darkQ
 applyTheme();
 darkQuery.addEventListener('change', applyTheme);
 
+type Screen =
+  | { kind: 'loading' }
+  | { kind: 'error'; message: string }
+  | { kind: 'onboarding' }
+  | { kind: 'locked' }
+  | { kind: 'kit'; kit: string }
+  | { kind: 'unlocked' };
+
 function App() {
-  const [exists, setExists] = useState<boolean | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [screen, setScreen] = useState<Screen>({ kind: 'loading' });
 
   useEffect(() => {
     invoke<boolean>('vault_exists')
-      .then(setExists)
-      .catch((e: unknown) => setError(String(e)));
+      .then((exists) => setScreen({ kind: exists ? 'locked' : 'onboarding' }))
+      .catch((e: unknown) => setScreen({ kind: 'error', message: String(e) }));
   }, []);
 
+  const unlocked = () => setScreen({ kind: 'unlocked' });
   let body;
-  if (error) {
-    body = (
-      <Alert variant="destructive" className="max-w-md">
-        <IconAlertTriangle />
-        <AlertTitle>Could not check the vault</AlertTitle>
-        <AlertDescription>{error}</AlertDescription>
-      </Alert>
-    );
-  } else if (exists === null) {
-    body = <Spinner aria-label="Checking for a vault" />;
-  } else if (exists) {
-    body = <p className="text-muted-foreground">A vault exists.</p>;
-  } else {
-    body = <Onboarding onDone={() => setExists(true)} />;
+  switch (screen.kind) {
+    case 'error':
+      body = (
+        <Alert variant="destructive" className="max-w-md">
+          <IconAlertTriangle />
+          <AlertTitle>Could not check the vault</AlertTitle>
+          <AlertDescription>{screen.message}</AlertDescription>
+        </Alert>
+      );
+      break;
+    case 'loading':
+      body = <Spinner aria-label="Checking for a vault" />;
+      break;
+    case 'onboarding':
+      // create_vault keeps the new vault unlocked, so onboarding ends in the vault.
+      body = <Onboarding onDone={unlocked} />;
+      break;
+    case 'locked':
+      body = (
+        <Unlock onUnlocked={(kit) => setScreen(kit ? { kind: 'kit', kit } : { kind: 'unlocked' })} />
+      );
+      break;
+    case 'kit':
+      body = <EmergencyKit kit={screen.kit} onDone={unlocked} />;
+      break;
+    case 'unlocked':
+      body = <Vault onLocked={() => setScreen({ kind: 'locked' })} />;
+      break;
   }
 
   return (
