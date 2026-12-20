@@ -13,3 +13,4 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 sarout-core = { path = "../../../crates/sarout-core" }
 tauri = { version = "2", features = [] }
+zeroize = { version = "1.9.2", features = ["serde"] }

@@ -1,6 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Onboarding } from './Onboarding';
+import './styles.css';
 
 function App() {
   const [exists, setExists] = useState<boolean | null>(null);
@@ -12,14 +14,16 @@ function App() {
       .catch((e: unknown) => setError(String(e)));
   }, []);
 
-  let status = 'Checking…';
-  if (error) status = `Could not check the vault: ${error}`;
-  else if (exists !== null) status = exists ? 'A vault exists.' : 'No vault yet.';
+  let body;
+  if (error) body = <p role="alert">Could not check the vault: {error}</p>;
+  else if (exists === null) body = <p>Checking…</p>;
+  else if (exists) body = <p>A vault exists.</p>;
+  else body = <Onboarding onDone={() => setExists(true)} />;
 
   return (
     <main>
       <h1>Sarout</h1>
-      <p role={error ? 'alert' : undefined}>{status}</p>
+      {body}
     </main>
   );
 }
