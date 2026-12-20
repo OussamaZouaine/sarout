@@ -136,7 +136,7 @@ export function ItemForm({ target, onBack }: { target: Target; onBack: () => voi
                         icon={IconCopy}
                         disabled={!data.username}
                         copy={() => invoke('copy_text', { text: data.username })}
-                        onResult={setError}
+                        onError={setError}
                       />
                     </div>
                   </Field>
@@ -167,7 +167,7 @@ export function ItemForm({ target, onBack }: { target: Target; onBack: () => voi
                         icon={IconCopy}
                         disabled={!data.password}
                         copy={() => invoke('copy_text', { text: data.password })}
-                        onResult={setError}
+                        onError={setError}
                       />
                       <Button
                         type="button"
