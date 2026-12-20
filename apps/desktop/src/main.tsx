@@ -1,8 +1,17 @@
+import { IconAlertTriangle } from '@tabler/icons-react';
 import { invoke } from '@tauri-apps/api/core';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Spinner } from '@/components/ui/spinner';
 import { Onboarding } from './Onboarding';
-import './styles.css';
+import './index.css';
+
+// The theme's dark tokens hang off a .dark class, not the media query, so follow the OS here.
+const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+const applyTheme = () => document.documentElement.classList.toggle('dark', darkQuery.matches);
+applyTheme();
+darkQuery.addEventListener('change', applyTheme);
 
 function App() {
   const [exists, setExists] = useState<boolean | null>(null);
@@ -15,14 +24,25 @@ function App() {
   }, []);
 
   let body;
-  if (error) body = <p role="alert">Could not check the vault: {error}</p>;
-  else if (exists === null) body = <p>Checking…</p>;
-  else if (exists) body = <p>A vault exists.</p>;
-  else body = <Onboarding onDone={() => setExists(true)} />;
+  if (error) {
+    body = (
+      <Alert variant="destructive" className="max-w-md">
+        <IconAlertTriangle />
+        <AlertTitle>Could not check the vault</AlertTitle>
+        <AlertDescription>{error}</AlertDescription>
+      </Alert>
+    );
+  } else if (exists === null) {
+    body = <Spinner aria-label="Checking for a vault" />;
+  } else if (exists) {
+    body = <p className="text-muted-foreground">A vault exists.</p>;
+  } else {
+    body = <Onboarding onDone={() => setExists(true)} />;
+  }
 
   return (
-    <main>
-      <h1>Sarout</h1>
+    <main className="flex min-h-svh flex-col items-center justify-center gap-6 bg-background p-6 text-foreground">
+      <h1 className="font-heading text-2xl font-semibold">Sarout</h1>
       {body}
     </main>
   );
