@@ -17,6 +17,13 @@ impl Session {
         // A panic while the lock was held must not keep the vault unlocked: take the lock over.
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = vault;
     }
+
+    pub fn is_unlocked(&self) -> bool {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some()
+    }
 }
 
 // While this file exists the user hasn't confirmed saving the emergency kit (a crash or a closed
