@@ -1,0 +1,173 @@
+import { IconCopy, IconEye, IconEyeOff, IconPencil } from '@tabler/icons-react';
+import { invoke } from '@tauri-apps/api/core';
+import { type ReactNode, type Ref, useEffect, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
+import { CopyButton } from './CopyButton';
+import type { ItemData, ItemSummary } from './items';
+import { Monogram } from './Monogram';
+
+const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+export function ItemDetail({
+  item,
+  titleRef,
+  onEdit,
+  onCopied,
+  onError,
+}: {
+  item: ItemSummary;
+  titleRef: Ref<HTMLHeadingElement>;
+  onEdit: () => void;
+  onCopied: (what: string) => void;
+  onError: (message: string) => void;
+}) {
+  const [data, setData] = useState<ItemData | null>(null);
+  const [reveal, setReveal] = useState(false);
+
+  useEffect(() => {
+    let stale = false;
+    invoke<ItemData>('get_item', { id: item.id })
+      .then((d) => !stale && setData(d))
+      .catch((e: unknown) => !stale && onError(String(e)));
+    return () => {
+      stale = true;
+    };
+    // onError is a fresh closure each render; listing it would refetch on every render.
+  }, [item.id, item.updated_at]);
+
+  const title = item.title || 'Untitled';
+  const login = data?.type === 'login' ? data : null;
+  const site = login?.urls[0];
+  const copy = (field: 'username' | 'password') => () =>
+    invoke('copy_item_field', { id: item.id, field });
+
+  return (
+    <article aria-labelledby="detail-title" className="flex flex-col gap-6">
+      <header className="flex items-center gap-4">
+        <Monogram kind={item.kind} title={title} className="size-12 text-xl" />
+        <div className="min-w-0 flex-1">
+          <h2
+            id="detail-title"
+            ref={titleRef}
+            tabIndex={-1}
+            className="truncate font-heading text-xl font-semibold outline-none"
+          >
+            {title}
+          </h2>
+          <p className="truncate text-sm text-muted-foreground">
+            {item.kind === 'note' ? 'Secure note' : site ? hostOf(site) : 'Login'}
+          </p>
+        </div>
+        <Button variant="outline" onClick={onEdit} title="Edit (Ctrl+E)">
+          <IconPencil data-icon="inline-start" aria-hidden />
+          Edit
+        </Button>
+      </header>
+
+      {!data ? (
+        <Spinner aria-label="Loading the item" />
+      ) : (
+        <dl className="divide-y rounded-2xl border bg-card">
+          {login && (
+            <>
+              <Row label="Username">
+                <span className="truncate">{login.username || <Empty />}</span>
+                <span className="ml-auto flex shrink-0">
+                  <CopyButton
+                    label="Copy username"
+                    what="Username"
+                    icon={IconCopy}
+                    disabled={!login.username}
+                    copy={copy('username')}
+                    onCopied={onCopied}
+                    onError={onError}
+                  />
+                </span>
+              </Row>
+              <Row label="Password">
+                {!login.password ? (
+                  <Empty />
+                ) : reveal ? (
+                  <span className="font-mono break-all">{login.password}</span>
+                ) : (
+                  <>
+                    <span aria-hidden className="tracking-widest">
+                      ••••••••••••
+                    </span>
+                    <span className="sr-only">Hidden</span>
+                  </>
+                )}
+                <span className="ml-auto flex shrink-0">
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={reveal ? 'Hide password' : 'Show password'}
+                    aria-pressed={reveal}
+                    disabled={!login.password}
+                    onClick={() => setReveal(!reveal)}
+                  >
+                    {reveal ? <IconEyeOff aria-hidden /> : <IconEye aria-hidden />}
+                  </Button>
+                  <CopyButton
+                    label="Copy password"
+                    what="Password"
+                    icon={IconCopy}
+                    disabled={!login.password}
+                    copy={copy('password')}
+                    onCopied={onCopied}
+                    onError={onError}
+                  />
+                </span>
+              </Row>
+              <Row label={login.urls.length > 1 ? 'Websites' : 'Website'}>
+                {login.urls.length ? (
+                  <span className="flex min-w-0 flex-col">
+                    {login.urls.map((url) => (
+                      <span key={url} className="truncate">
+                        {url}
+                      </span>
+                    ))}
+                  </span>
+                ) : (
+                  <Empty />
+                )}
+              </Row>
+            </>
+          )}
+          {(data.notes || data.type === 'note') && (
+            <Row label="Notes">
+              <span className="whitespace-pre-wrap">{data.notes || <Empty />}</span>
+            </Row>
+          )}
+        </dl>
+      )}
+
+      <footer className="text-xs text-muted-foreground">
+        {data && data.created_at > 0 && <>Created {when.format(data.created_at)} · </>}
+        Edited {when.format(item.updated_at)}
+      </footer>
+    </article>
+  );
+}
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-h-14 flex-col justify-center gap-0.5 px-4 py-2">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="flex min-w-0 items-center gap-2 text-sm">{children}</dd>
+    </div>
+  );
+}
+
+function Empty() {
+  return <span className="text-muted-foreground">None</span>;
+}
+
+function hostOf(url: string) {
+  try {
+    return new URL(url.includes('://') ? url : `https://${url}`).host || url;
+  } catch {
+    return url;
+  }
+}

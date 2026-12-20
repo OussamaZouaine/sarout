@@ -1,55 +1,87 @@
 import {
   IconAlertTriangle,
-  IconKey,
   IconLock,
   IconNote,
-  IconPassword,
   IconPlus,
-  IconUser,
+  IconSearch,
 } from '@tabler/icons-react';
 import { invoke } from '@tauri-apps/api/core';
-import { useEffect, useRef, useState } from 'react';
+import { cn } from 'cn';
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
-import { CopyButton } from './CopyButton';
+import { ItemDetail } from './ItemDetail';
 import { ItemForm } from './ItemForm';
 import type { ItemSummary } from './items';
+import { Logo } from './Logo';
+import { Monogram } from './Monogram';
 
-type View =
-  | { kind: 'list' }
-  | { kind: 'form'; target: { id: string } | { kind: 'login' | 'note' } };
+type Filter = 'all' | 'login' | 'note';
+type Mode = { kind: 'view' } | { kind: 'edit'; id: string } | { kind: 'new'; type: 'login' | 'note' };
+
+const FILTERS: { value: Filter; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'login', label: 'Logins' },
+  { value: 'note', label: 'Notes' },
+];
 
 export function Vault({ onLocked }: { onLocked: () => void }) {
-  const [view, setView] = useState<View>({ kind: 'list' });
   const [items, setItems] = useState<ItemSummary[] | null>(null);
+  const [reloads, setReloads] = useState(0);
   const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<Filter>('all');
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [mode, setMode] = useState<Mode>({ kind: 'view' });
   const [error, setError] = useState<string | null>(null);
-  const title = useRef<HTMLHeadingElement>(null);
-  const listing = view.kind === 'list';
+  const [copied, setCopied] = useState<{ what: string; n: number } | null>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const detailTitle = useRef<HTMLHeadingElement>(null);
+  // Where focus goes once the next render has the element: the detail heading or the list.
+  const focusNext = useRef<'detail' | 'list' | null>(null);
 
-  // Reloading on every return to the list also picks up what the form just saved or deleted.
   useEffect(() => {
-    if (!listing) return;
     let stale = false;
     invoke<ItemSummary[]>('list_items')
-      .then((list) => {
-        if (stale) return;
-        setItems(list);
-        setError(null);
-      })
+      .then((l) => !stale && setItems(l))
       .catch((e: unknown) => !stale && setError(String(e)));
     return () => {
       stale = true;
     };
-  }, [listing]);
+  }, [reloads]);
 
-  // The control that led here is gone; move focus so screen readers announce the new screen.
+  const q = query.trim().toLowerCase();
+  const shown = (items ?? []).filter(
+    (i) =>
+      (filter === 'all' || i.kind === filter) &&
+      (!q || i.title.toLowerCase().includes(q) || i.subtitle.toLowerCase().includes(q)),
+  );
+  const selected = shown.find((i) => i.id === selectedId) ?? null;
+  const viewing = mode.kind === 'view';
+
   useEffect(() => {
-    if (listing) title.current?.focus();
-  }, [listing]);
+    if (focusNext.current === 'detail' && detailTitle.current) {
+      detailTitle.current.focus();
+      focusNext.current = null;
+    } else if (focusNext.current === 'list' && list.current) {
+      list.current.focus();
+      focusNext.current = null;
+    }
+  });
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(null), 30_000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  useEffect(() => {
+    if (selectedId) document.getElementById(`item-${selectedId}`)?.scrollIntoView({ block: 'nearest' });
+  }, [selectedId]);
+
+  const onCopied = (what: string) => setCopied((c) => ({ what, n: (c?.n ?? 0) + 1 }));
 
   // Returning the promise keeps the ui-sdk Button pending until the vault is locked.
   function lock() {
@@ -59,110 +91,295 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
       .catch((e: unknown) => setError(String(e)));
   }
 
-  if (view.kind === 'form') {
-    return <ItemForm target={view.target} onBack={() => setView({ kind: 'list' })} />;
+  function copyField(field: 'username' | 'password') {
+    if (!selected || selected.kind !== 'login') return;
+    if (field === 'username' ? !selected.subtitle : !selected.has_password) return;
+    invoke('copy_item_field', { id: selected.id, field }).then(
+      () => onCopied(field === 'username' ? 'Username' : 'Password'),
+      (e: unknown) => setError(String(e)),
+    );
   }
 
-  const q = query.trim().toLowerCase();
-  const shown = items?.filter(
-    (i) => !q || i.title.toLowerCase().includes(q) || i.subtitle.toLowerCase().includes(q),
-  );
+  // The shortcuts read this render's state; the listener is re-attached every render.
+  useEffect(() => {
+    function onKey(e: globalThis.KeyboardEvent) {
+      if (!e.ctrlKey || e.altKey || e.metaKey) return;
+      const key = e.key.toLowerCase();
+      const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+      if (key === 'f' && !e.shiftKey) {
+        search.current?.focus();
+        search.current?.select();
+      } else if (key === 'l' && !e.shiftKey) {
+        void lock();
+      } else if (key === 'n' && !e.shiftKey && viewing) {
+        setMode({ kind: 'new', type: 'login' });
+      } else if (key === 'e' && !e.shiftKey && viewing && selected) {
+        setMode({ kind: 'edit', id: selected.id });
+      } else if (key === 'c' && viewing && !typing && !window.getSelection()?.toString()) {
+        copyField(e.shiftKey ? 'password' : 'username');
+      } else {
+        return;
+      }
+      e.preventDefault();
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  function onListKey(e: KeyboardEvent<HTMLUListElement>) {
+    if (!shown.length) return;
+    const at = shown.findIndex((i) => i.id === selectedId);
+    const next =
+      e.key === 'ArrowDown'
+        ? Math.min(at + 1, shown.length - 1)
+        : e.key === 'ArrowUp'
+          ? Math.max(at - 1, 0)
+          : e.key === 'Home'
+            ? 0
+            : e.key === 'End'
+              ? shown.length - 1
+              : null;
+    if (next !== null) {
+      e.preventDefault();
+      focusNext.current = null;
+      setSelectedId(shown[next].id);
+    } else if (e.key === 'Enter' && selected) {
+      e.preventDefault();
+      detailTitle.current?.focus();
+    }
+  }
+
+  function finishEdit(id: string | null, focus: 'detail' | 'list') {
+    setMode({ kind: 'view' });
+    setSelectedId(id);
+    setReloads((n) => n + 1);
+    focusNext.current = id ? focus : 'list';
+  }
+
+  let detail: ReactNode;
+  if (mode.kind !== 'view') {
+    detail = (
+      <ItemForm
+        key={mode.kind === 'edit' ? mode.id : `new-${mode.type}`}
+        target={mode.kind === 'edit' ? { id: mode.id } : { kind: mode.type }}
+        onSaved={(id) => finishEdit(id, 'detail')}
+        onDeleted={() => finishEdit(null, 'list')}
+        onCancel={() => finishEdit(mode.kind === 'edit' ? mode.id : selectedId, 'detail')}
+        onCopied={onCopied}
+      />
+    );
+  } else if (!items) {
+    detail = error ? null : <Spinner aria-label="Loading items" className="m-auto" />;
+  } else if (items.length === 0) {
+    detail = (
+      <Placeholder title="Your vault is empty" text="Add a login or a secure note to get started.">
+        <div className="flex gap-2">
+          <Button onClick={() => setMode({ kind: 'new', type: 'login' })}>
+            <IconPlus data-icon="inline-start" aria-hidden />
+            New login
+          </Button>
+          <Button variant="outline" onClick={() => setMode({ kind: 'new', type: 'note' })}>
+            <IconNote data-icon="inline-start" aria-hidden />
+            New note
+          </Button>
+        </div>
+      </Placeholder>
+    );
+  } else if (!selected) {
+    detail = (
+      <Placeholder title="No item selected" text="Pick an item from the list to see its details.">
+        <dl className="grid grid-cols-[auto_auto] gap-x-4 gap-y-1.5 text-sm text-muted-foreground">
+          {[
+            ['Search', 'Ctrl+F'],
+            ['New login', 'Ctrl+N'],
+            ['Edit', 'Ctrl+E'],
+            ['Copy username', 'Ctrl+C'],
+            ['Copy password', 'Ctrl+Shift+C'],
+            ['Lock', 'Ctrl+L'],
+          ].map(([what, keys]) => (
+            <div key={what} className="contents">
+              <dt className="text-right">{what}</dt>
+              <dd>
+                <Kbd>{keys}</Kbd>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </Placeholder>
+    );
+  } else {
+    detail = (
+      <ItemDetail
+        key={selected.id}
+        item={selected}
+        titleRef={detailTitle}
+        onEdit={() => setMode({ kind: 'edit', id: selected.id })}
+        onCopied={onCopied}
+        onError={setError}
+      />
+    );
+  }
 
   return (
-    <Card className="w-full max-w-lg" role="region" aria-labelledby="vault-title">
-      <CardHeader className="flex flex-row items-center justify-between gap-2">
-        <CardTitle>
-          <h2 id="vault-title" ref={title} tabIndex={-1} className="outline-none">
-            Your items
-          </h2>
-        </CardTitle>
-        <div className="flex gap-2">
-          <Button onClick={() => setView({ kind: 'form', target: { kind: 'login' } })}>
+    <main className="flex h-svh flex-col bg-background text-foreground">
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b px-4">
+        <h1 className="flex w-72 items-center gap-2 font-heading text-base font-semibold">
+          <Logo className="size-5" />
+          Sarout
+        </h1>
+        <div className="relative w-80">
+          <IconSearch
+            aria-hidden
+            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            ref={search}
+            type="search"
+            aria-label="Search items"
+            placeholder="Search"
+            className="pr-14 pl-8"
+            value={query}
+            onValueChange={setQuery}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowDown' && shown.length) {
+                e.preventDefault();
+                if (!selected) setSelectedId(shown[0].id);
+                list.current?.focus();
+              }
+            }}
+          />
+          <Kbd className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2">Ctrl+F</Kbd>
+        </div>
+        <div className="ml-auto flex gap-2">
+          <Button
+            disabled={!viewing}
+            title="New login (Ctrl+N)"
+            onClick={() => setMode({ kind: 'new', type: 'login' })}
+          >
             <IconPlus data-icon="inline-start" aria-hidden />
-            Login
+            New login
           </Button>
           <Button
             variant="outline"
-            onClick={() => setView({ kind: 'form', target: { kind: 'note' } })}
+            disabled={!viewing}
+            onClick={() => setMode({ kind: 'new', type: 'note' })}
           >
-            <IconPlus data-icon="inline-start" aria-hidden />
-            Note
+            <IconNote data-icon="inline-start" aria-hidden />
+            New note
           </Button>
-          <Button variant="outline" size="icon" aria-label="Lock" onClick={lock}>
-            <IconLock aria-hidden />
+          <Button variant="outline" title="Lock (Ctrl+L)" onClick={lock}>
+            <IconLock data-icon="inline-start" aria-hidden />
+            Lock
           </Button>
         </div>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        <Input
-          type="search"
-          aria-label="Search items"
-          placeholder="Search"
-          value={query}
-          onValueChange={setQuery}
-        />
-        {error && (
-          <Alert variant="destructive">
-            <IconAlertTriangle />
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
-        {!shown ? (
-          error ? null : <Spinner aria-label="Loading items" />
-        ) : shown.length === 0 ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">
-            {items?.length ? 'Nothing matches your search.' : 'No items yet. Add your first login.'}
-          </p>
-        ) : (
-          <ul className="flex flex-col gap-1">
-            {shown.map((item) => (
-              <li key={item.id} className="flex items-center gap-1">
-                <button
-                  type="button"
-                  className="flex min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-2 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/30"
-                  onClick={() => setView({ kind: 'form', target: { id: item.id } })}
+      </header>
+
+      <div className="flex min-h-0 flex-1">
+        {/* Inert while editing: picking another item there would drop unsaved changes. */}
+        <nav
+          aria-label="Items"
+          inert={!viewing}
+          className={cn('flex w-80 shrink-0 flex-col border-r bg-pane', !viewing && 'opacity-60')}
+        >
+          <div role="group" aria-label="Show" className="flex gap-1 p-3 pb-2">
+            {FILTERS.map((f) => (
+              <button
+                key={f.value}
+                type="button"
+                aria-pressed={filter === f.value}
+                onClick={() => setFilter(f.value)}
+                className="rounded-full px-3 py-1 text-xs font-medium text-muted-foreground outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/30 aria-pressed:bg-accent aria-pressed:text-accent-foreground"
+              >
+                {f.label}
+                <span className="ml-1.5 tabular-nums opacity-70">
+                  {(items ?? []).filter((i) => f.value === 'all' || i.kind === f.value).length}
+                </span>
+              </button>
+            ))}
+          </div>
+          {items && shown.length === 0 ? (
+            <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+              {items.length ? 'Nothing matches.' : 'No items yet.'}
+            </p>
+          ) : (
+            <ul
+              ref={list}
+              role="listbox"
+              aria-label="Items"
+              tabIndex={0}
+              aria-activedescendant={selected ? `item-${selected.id}` : undefined}
+              onKeyDown={onListKey}
+              className="group/list min-h-0 flex-1 overflow-y-auto px-2 pb-2 outline-none"
+            >
+              {shown.map((item) => (
+                <li
+                  key={item.id}
+                  id={`item-${item.id}`}
+                  role="option"
+                  aria-selected={item.id === selectedId}
+                  onClick={() => {
+                    focusNext.current = null;
+                    setSelectedId(item.id);
+                  }}
+                  className="flex cursor-default items-center gap-3 rounded-xl px-2.5 py-2 hover:bg-muted aria-selected:bg-accent aria-selected:text-accent-foreground group-focus-visible/list:aria-selected:ring-2 group-focus-visible/list:aria-selected:ring-ring/50"
                 >
-                  {item.kind === 'login' ? (
-                    <IconKey className="size-5 shrink-0 text-muted-foreground" aria-hidden />
-                  ) : (
-                    <IconNote className="size-5 shrink-0 text-muted-foreground" aria-hidden />
-                  )}
+                  <Monogram kind={item.kind} title={item.title} className="size-8 text-sm" />
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-medium">
                       {item.title || 'Untitled'}
                     </span>
-                    {item.subtitle && (
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {item.subtitle}
-                      </span>
-                    )}
+                    <span className="block truncate text-xs text-muted-foreground">
+                      {item.kind === 'note' ? 'Secure note' : item.subtitle || 'No username'}
+                    </span>
                   </span>
-                </button>
-                {item.kind === 'login' && (
-                  <>
-                    <CopyButton
-                      label={`Copy username for ${item.title || 'Untitled'}`}
-                      what="Username"
-                      icon={IconUser}
-                      disabled={!item.subtitle}
-                      copy={() => invoke('copy_item_field', { id: item.id, field: 'username' })}
-                      onError={setError}
-                    />
-                    <CopyButton
-                      label={`Copy password for ${item.title || 'Untitled'}`}
-                      what="Password"
-                      icon={IconPassword}
-                      disabled={!item.has_password}
-                      copy={() => invoke('copy_item_field', { id: item.id, field: 'password' })}
-                      onError={setError}
-                    />
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </CardContent>
-    </Card>
+                </li>
+              ))}
+            </ul>
+          )}
+        </nav>
+
+        <section aria-label="Details" className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+          <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-8 py-6">
+            {error && (
+              <Alert variant="destructive">
+                <IconAlertTriangle />
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+            {detail}
+          </div>
+        </section>
+      </div>
+
+      <p role="status" className="sr-only">
+        {copied ? `${copied.what} copied. The clipboard clears in 30 seconds.` : ''}
+      </p>
+    </main>
+  );
+}
+
+function Placeholder({ title, text, children }: { title: string; text: string; children: ReactNode }) {
+  return (
+    <div className="m-auto flex flex-col items-center gap-4 text-center">
+      <Logo className="size-10 text-muted-foreground/50" />
+      <div>
+        <h2 className="font-heading text-lg font-semibold">{title}</h2>
+        <p className="text-sm text-muted-foreground">{text}</p>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function Kbd({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <kbd
+      className={cn(
+        'rounded-md border bg-muted px-1.5 py-0.5 font-sans text-[11px] font-medium text-muted-foreground',
+        className,
+      )}
+    >
+      {children}
+    </kbd>
   );
 }
