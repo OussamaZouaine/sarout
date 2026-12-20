@@ -4,6 +4,7 @@ import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Spinner } from '@/components/ui/spinner';
+import { Logo } from './Logo';
 import { Onboarding } from './Onboarding';
 import './index.css';
 
@@ -42,7 +43,10 @@ function App() {
 
   return (
     <main className="flex min-h-svh flex-col items-center justify-center gap-6 bg-background p-6 text-foreground">
-      <h1 className="font-heading text-2xl font-semibold">Sarout</h1>
+      <h1 className="flex items-center gap-2 font-heading text-2xl font-semibold">
+        <Logo className="size-8" />
+        Sarout
+      </h1>
       {body}
     </main>
   );

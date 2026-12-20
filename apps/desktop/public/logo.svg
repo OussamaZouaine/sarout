@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Sarout">
+  <rect width="64" height="64" rx="14" fill="#171717"/>
+  <g fill="none" stroke="#fafafa" stroke-width="3" stroke-linejoin="round">
+    <rect x="21" y="12" width="22" height="22" rx="1"/>
+    <rect x="21" y="12" width="22" height="22" rx="1" transform="rotate(45 32 23)"/>
+  </g>
+  <g fill="#fafafa">
+    <circle cx="32" cy="23" r="3.5"/>
+    <rect x="29.5" y="38.5" width="5" height="19.5" rx="1.5"/>
+    <rect x="33" y="47.5" width="7.5" height="4" rx="1"/>
+    <rect x="33" y="53.5" width="5.5" height="4" rx="1"/>
+  </g>
+</svg>
