@@ -1,9 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod autolock;
+mod clipboard;
 mod session;
 
 use autolock::LockNotices;
+use clipboard::Clipboard;
 use sarout_core::{
     DpapiKeyStore, GeneratorOptions, ItemData, KdfParams, default_vault_path, generate,
 };
@@ -61,8 +63,9 @@ async fn unlock(
 }
 
 #[tauri::command]
-fn lock(session: State<'_, Session>) {
+fn lock(session: State<'_, Session>, clipboard: State<'_, Clipboard>) {
     session.lock();
+    clipboard.clear();
 }
 
 #[tauri::command]
@@ -114,6 +117,29 @@ fn delete_item(session: State<'_, Session>, id: String) -> Result<(), String> {
     session.with(|v| v.delete_item(id))
 }
 
+#[tauri::command]
+fn copy_item_field(
+    app: AppHandle,
+    session: State<'_, Session>,
+    clipboard: State<'_, Clipboard>,
+    id: String,
+    field: session::Field,
+) -> Result<(), String> {
+    let id = parse_id(&id)?;
+    let value = session.with(|v| session::field(v, id, field))?;
+    clipboard.copy(&app, &value)
+}
+
+// For the edit form, which copies what is in its fields, saved or not (a password just generated).
+#[tauri::command]
+fn copy_text(
+    app: AppHandle,
+    clipboard: State<'_, Clipboard>,
+    text: Zeroizing<String>,
+) -> Result<(), String> {
+    clipboard.copy(&app, &text)
+}
+
 // Needs no unlocked vault: it reads nothing from it.
 #[tauri::command]
 fn generate_password(options: GeneratorOptions) -> Result<Zeroizing<String>, String> {
@@ -124,6 +150,7 @@ fn main() {
     tauri::Builder::default()
         .manage(Session::default())
         .manage(LockNotices::default())
+        .manage(Clipboard::default())
         .setup(|app| {
             autolock::start(app.handle().clone());
             Ok(())
@@ -139,7 +166,9 @@ fn main() {
             get_item,
             save_item,
             delete_item,
-            generate_password
+            generate_password,
+            copy_item_field,
+            copy_text
         ])
         .build(tauri::generate_context!())
         .expect("failed to build the Sarout desktop app")
@@ -148,6 +177,7 @@ fn main() {
             // would never be zeroized: lock explicitly on the way out.
             if let RunEvent::Exit = event {
                 app.state::<Session>().lock();
+                app.state::<Clipboard>().clear();
             }
         });
 }
