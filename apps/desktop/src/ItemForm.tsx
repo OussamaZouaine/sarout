@@ -41,8 +41,9 @@ export function ItemForm({ target, onBack }: { target: Target; onBack: () => voi
   }, [id]);
 
   // The control that led here is gone; move focus so screen readers announce the new screen.
+  // A new item starts in the Title field instead.
   useEffect(() => {
-    if (data) title.current?.focus();
+    if (data && id !== null) title.current?.focus();
   }, [data === null]);
 
   function patch(change: Partial<ItemData>) {
@@ -63,7 +64,10 @@ export function ItemForm({ target, onBack }: { target: Target; onBack: () => voi
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (data) void run(() => invoke('save_item', { id, data }));
+    if (!data) return;
+    // The Website field keeps an empty first slot while it is being edited; drop it on save.
+    const clean = data.type === 'login' ? { ...data, urls: data.urls.filter(Boolean) } : data;
+    void run(() => invoke('save_item', { id, data: clean }));
   }
 
   const heading = id ? 'Edit item' : data?.type === 'note' ? 'New note' : 'New login';
@@ -81,7 +85,8 @@ export function ItemForm({ target, onBack }: { target: Target; onBack: () => voi
         {!data ? (
           error ? null : <Spinner aria-label="Loading the item" />
         ) : (
-          <form id="item-form" aria-labelledby="item-title" onSubmit={submit}>
+          // noValidate: the browser's URL check rejects a bare host like github.com, which is fine to store.
+          <form id="item-form" aria-labelledby="item-title" onSubmit={submit} noValidate>
             <FieldGroup>
               <Field>
                 <FieldLabel htmlFor="item-name">Title</FieldLabel>
@@ -102,10 +107,7 @@ export function ItemForm({ target, onBack }: { target: Target; onBack: () => voi
                       type="url"
                       placeholder="https://example.com"
                       value={data.urls[0] ?? ''}
-                      onValueChange={(url) => {
-                        const rest = data.urls.slice(1);
-                        patch({ urls: url ? [url, ...rest] : rest });
-                      }}
+                      onValueChange={(url) => patch({ urls: [url, ...data.urls.slice(1)] })}
                     />
                   </Field>
                   <Field>
@@ -171,7 +173,7 @@ export function ItemForm({ target, onBack }: { target: Target; onBack: () => voi
             type="button"
             variant="destructive"
             disabled={busy}
-            onBlur={() => setConfirmDelete(false)}
+            onBlur={() => !busy && setConfirmDelete(false)}
             onClick={() =>
               confirmDelete ? void run(() => invoke('delete_item', { id })) : setConfirmDelete(true)
             }

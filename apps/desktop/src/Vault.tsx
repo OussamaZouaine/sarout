@@ -32,7 +32,11 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
     if (!listing) return;
     let stale = false;
     invoke<ItemSummary[]>('list_items')
-      .then((list) => !stale && setItems(list))
+      .then((list) => {
+        if (stale) return;
+        setItems(list);
+        setError(null);
+      })
       .catch((e: unknown) => !stale && setError(String(e)));
     return () => {
       stale = true;
@@ -46,6 +50,7 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
 
   // Returning the promise keeps the ui-sdk Button pending until the vault is locked.
   function lock() {
+    setError(null);
     return invoke('lock')
       .then(onLocked)
       .catch((e: unknown) => setError(String(e)));
