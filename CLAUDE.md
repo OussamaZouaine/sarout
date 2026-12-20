@@ -35,19 +35,21 @@ pnpm install && pnpm lint && pnpm test
 - Tauri pulls five MPL-2.0 crates; `deny.toml` allows them per crate (`exceptions`), not globally. A new MPL crate fails `cargo deny` until you add it there on purpose.
 - `pnpm-workspace.yaml` sets `allowBuilds: esbuild: false`: pnpm 11 fails install on unreviewed build scripts, and esbuild's is not needed.
 - Tauri capabilities (`src-tauri/capabilities/default.json`) grant no plugin permissions; the UI only calls our own commands.
+- Tauri commands that run Argon2 must be `async` + `spawn_blocking`: sync commands run on the main thread and freeze the window. The dev profile builds `argon2`/`blake2` at opt-level 3 (KDF 9.8 s → 0.5 s).
+- QA the desktop app with `APPDATA` set to a temp dir (never the real profile) and `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`, then drive the page over CDP (`http://127.0.0.1:9222/json`). Vite HMR works under the strict CSP.
 - CI actions are pinned to commit SHAs; Dependabot bumps them.
 - Core tests use `crypto::TEST_KDF` (8 KiB, 1 pass): real Argon2 parameters make debug-build tests take minutes.
 - `ItemData`/`Login` zeroize on drop, so struct-update syntax and moving fields out of them don't compile; mutate a `Default` instead.
 - `gh` is installed at `C:\Program Files\GitHub CLI\gh.exe`; older shells may not have it on PATH. In Windows PowerShell 5.1, pass PR bodies with `--body-file`: a `--body` containing double quotes gets split into extra arguments.
 
-## State (2026-12-13)
+## State (2026-12-20)
 
 - Phase 0 and Phase 1 slice 1 (`docs/CRYPTO.md`) are merged. `main` is protected (PRs only, CI `rust` + `extension` required, linear history, applies to admins too). Secret scanning + push protection, Dependabot alerts + security updates and private vulnerability reporting are on.
 - Phase 1 slice 2 (crypto + vault core in `crates/sarout-core`) is merged (PR #2). Public API: `LockedVault`/`UnlockedVault`, `SecretKey`, `SecretKeyStore` (`MemoryKeyStore`, `DpapiKeyStore`), `ItemData`. Argon2 defaults are t = 8 (~0.5 s).
 - Phase 1 slice 3 (generator, `generator.rs`, spec in `docs/CRYPTO.md`) is merged (PR #3). `generate(&GeneratorOptions, max_length)`. The EFF wordlist in `crates/sarout-core/data/` is kept byte-for-byte; a test pins its SHA-256.
 - Phase 1 slice 4 (origin matching, `origin.rs`, spec in `docs/ORIGIN.md`) is merged (PR #4). `Site::from_page_url(url, PagePolicy)`, `Site::matches_any(saved_urls)`. The PSL comes compiled into the `psl` crate (both Unicode and punycode labels); Dependabot's cargo bumps keep it current.
 - Phase 1 slice 5 (CLI, `crates/sarout-cli`) is merged (PR #5); Phase 1 is done. Commands live in `lib.rs` (`run(Command, &mut Context)`) so tests inject `MemoryKeyStore`, a fast KDF and scripted stdin; `main.rs` wires DPAPI + `KdfParams::DEFAULT`. Smoke-test the binary in release with `APPDATA` pointed at a temp dir, never the real profile.
-- Phase 2 (Tauri desktop app, `docs/PLAN.md` Phase 2): slice 1 is the scaffold on `feat/desktop-scaffold` (Tauri shell + React UI calling `vault_exists`). Next slice: onboarding (create vault, emergency kit, confirm), then unlock, item list/edit, generator, auto-lock, clipboard, tray.
+- Phase 2 (Tauri desktop app, `docs/PLAN.md` Phase 2): slice 1 (scaffold) is merged (PR #6). Slice 2 (onboarding) is on `feat/desktop-onboarding`: `sarout_core::create_account` (shared with `sarout init`), async `create_vault` command returning only the kit string, `apps/desktop/src/Onboarding.tsx`. The vault is dropped right after creation; app state for an unlocked vault comes with the unlock slice. Next: unlock, item list/edit, generator, auto-lock, clipboard, tray.
 - Workflow per slice: branch from `main` → small commits → pre-push review (Opus subagent, `code-review` medium) → fix findings in own commits → `gh pr create` → watch CI → user merges (rebase merge, delete branch).
 - Core invariants to keep: writes of new files go through a temp file + `persist_noclobber`; `update_item` keeps stored password history and unknown `extra` fields.
 - Still open, needed before Phases 3-4: which origin an iframe login matches (frame or top tab), and how "save generated password before submit" fits with `save_login`'s user prompt and where generator history lives.
