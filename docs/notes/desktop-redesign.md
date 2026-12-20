@@ -6,7 +6,7 @@ Phases (one or more commits each):
 
 1. ✅ Window 1040x700, min 900x620 (`tauri.conf.json`); palette and fonts (`index.css`, Geist removed).
 2. ✅ Gate screens: `Gate.tsx` (`Gate` layout, `GateHeader`), `Khatam.tsx` (states still/turning/open, `shake` counter keys the svg; CSS in `index.css`). `Unlock` waits `KHATAM_OPEN_MS` before `onUnlocked` unless reduced motion. `EmergencyKit` takes an optional `step`.
-3. Vault: toolbar + list pane + read-only detail pane, edit/new in the pane, shortcuts. `main.tsx` still wraps `Vault` in the old centred layout until then.
+3. ✅ Vault: toolbar + list pane + read-only detail pane, edit/new in the pane, shortcuts (see `docs/notes/desktop-items.md`). At the 900x620 minimum the page fits; only the detail pane scrolls, when the generator is open.
 4. Clipboard pill, copy-check motion, colored passwords, button press scale.
 
 ## Design plan
