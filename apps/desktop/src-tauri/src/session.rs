@@ -1,11 +1,14 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use sarout_core::{
-    Error, KdfParams, LockedVault, SecretKeyStore, UnlockedVault, check_master_password,
+    Error, ItemData, KdfParams, LockedVault, SecretKeyStore, UnlockedVault, check_master_password,
     create_account,
 };
+use serde::Serialize;
+use uuid::Uuid;
 use zeroize::Zeroizing;
 
 // Replacing the vault with `None` drops it, which zeroizes its keys.
@@ -24,6 +27,79 @@ impl Session {
             .unwrap_or_else(PoisonError::into_inner)
             .is_some()
     }
+
+    pub fn with<R>(
+        &self,
+        f: impl FnOnce(&mut UnlockedVault) -> Result<R, Error>,
+    ) -> Result<R, String> {
+        let mut guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let vault = guard.as_mut().ok_or("the vault is locked")?;
+        f(vault).map_err(|e| e.to_string())
+    }
+}
+
+/// What the item list shows. Never carries a password, note body or TOTP secret.
+#[derive(Serialize)]
+pub struct ItemSummary {
+    pub id: String,
+    pub kind: &'static str,
+    pub title: String,
+    pub subtitle: String,
+}
+
+pub fn summaries(vault: &UnlockedVault) -> Result<Vec<ItemSummary>, Error> {
+    let mut list: Vec<_> = vault
+        .list_items()?
+        .into_iter()
+        .map(|item| {
+            let (kind, subtitle) = match &item.data {
+                ItemData::Login(l) => ("login", l.username.clone()),
+                ItemData::Note(_) => ("note", String::new()),
+            };
+            ItemSummary {
+                id: item.id.to_string(),
+                kind,
+                title: item.data.title().to_owned(),
+                subtitle,
+            }
+        })
+        .collect();
+    list.sort_by_cached_key(|s| s.title.to_lowercase());
+    Ok(list)
+}
+
+/// Adds the item to the first vault when `id` is `None`, else updates it. The UI never sets
+/// `created_at`: it is stamped here on add and kept by the UI's round trip on update.
+pub fn save(
+    vault: &mut UnlockedVault,
+    id: Option<Uuid>,
+    mut data: ItemData,
+) -> Result<Uuid, Error> {
+    match id {
+        Some(id) => {
+            vault.update_item(id, &data)?;
+            Ok(id)
+        }
+        None => {
+            let created = now_ms();
+            match &mut data {
+                ItemData::Login(l) => l.created_at = created,
+                ItemData::Note(n) => n.created_at = created,
+            }
+            let (vault_id, _) = vault
+                .vaults()?
+                .into_iter()
+                .next()
+                .ok_or(Error::VaultNotFound(Uuid::nil()))?;
+            vault.add_item(vault_id, &data)
+        }
+    }
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
 // While this file exists the user hasn't confirmed saving the emergency kit (a crash or a closed
@@ -159,6 +235,43 @@ mod tests {
         assert!(matches!(err, Error::KeyStore(_)));
         assert!(!kit_pending_marker(&path).exists());
         assert!(!path.exists());
+    }
+
+    #[test]
+    fn saved_items_list_without_secrets_and_update_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.db");
+        let (mut vault, _) = create(&path, PASSWORD, &MemoryKeyStore::default(), FAST_KDF).unwrap();
+
+        let mut login = sarout_core::Login::default();
+        login.title = "Zeta".into();
+        login.username = "ann".into();
+        login.password = "sentinel-pw".into();
+        let id = save(&mut vault, None, ItemData::Login(login)).unwrap();
+        let mut note = sarout_core::Note::default();
+        note.title = "alpha".into();
+        save(&mut vault, None, ItemData::Note(note)).unwrap();
+
+        let list = summaries(&vault).unwrap();
+        let titles: Vec<_> = list.iter().map(|s| s.title.as_str()).collect();
+        assert_eq!(titles, ["alpha", "Zeta"]);
+        assert_eq!(list[1].subtitle, "ann");
+        assert!(
+            !serde_json::to_string(&list)
+                .unwrap()
+                .contains("sentinel-pw")
+        );
+
+        let item = vault.get_item(id).unwrap();
+        assert!(matches!(&item.data, ItemData::Login(l) if l.created_at > 0));
+        let mut edited = item.data.clone();
+        let ItemData::Login(login) = &mut edited else {
+            unreachable!()
+        };
+        login.title = "Zeta 2".into();
+        assert_eq!(save(&mut vault, Some(id), edited).unwrap(), id);
+        assert_eq!(vault.get_item(id).unwrap().data.title(), "Zeta 2");
+        assert_eq!(summaries(&vault).unwrap().len(), 2);
     }
 
     #[test]
