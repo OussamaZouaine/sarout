@@ -37,7 +37,7 @@ pnpm install && pnpm lint && pnpm test
 - `pnpm-workspace.yaml` sets `allowBuilds: esbuild: false`: pnpm 11 fails install on unreviewed build scripts, and esbuild's is not needed.
 - Tauri capabilities (`src-tauri/capabilities/default.json`) grant no plugin permissions; the UI only calls our own commands.
 - Tauri commands that run Argon2 must be `async` + `spawn_blocking`: sync commands run on the main thread and freeze the window. The dev profile builds `argon2`/`blake2` at opt-level 3 (KDF 9.8 s → 0.5 s).
-- QA the desktop app with `APPDATA` set to a temp dir (never the real profile) and `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`, then drive the page over CDP (`http://127.0.0.1:9222/json`). Vite HMR works under the strict CSP.
+- QA the desktop app with `APPDATA` set to a temp dir (never the real profile) and `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`, then drive the page over CDP (`http://127.0.0.1:9222/json`). Vite HMR works under the strict CSP. Quit any running Sarout (tray → Quit) first: single-instance goes by app identifier, not `APPDATA`, so a dev run hands off to it and exits.
 - CI actions are pinned to commit SHAs; Dependabot bumps them.
 - Core tests use `crypto::TEST_KDF` (8 KiB, 1 pass): real Argon2 parameters make debug-build tests take minutes.
 - `ItemData`/`Login` zeroize on drop, so struct-update syntax and moving fields out of them don't compile; mutate a `Default` instead.
