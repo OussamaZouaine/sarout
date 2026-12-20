@@ -57,7 +57,11 @@ fn lock(session: State<'_, Session>) {
 }
 
 #[tauri::command]
-fn confirm_kit_saved() -> Result<(), String> {
+fn confirm_kit_saved(session: State<'_, Session>) -> Result<(), String> {
+    // Only the kit screen, which follows a create or an unlock, may clear the marker.
+    if !session.is_unlocked() {
+        return Err("the vault is locked".into());
+    }
     let path = default_vault_path().ok_or("APPDATA is not set")?;
     session::confirm_kit_saved(&path).map_err(|e| e.to_string())
 }
