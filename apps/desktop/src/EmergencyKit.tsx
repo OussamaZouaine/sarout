@@ -3,18 +3,19 @@ import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Field, FieldLabel } from '@/components/ui/field';
+import { GateHeader } from './Gate';
 
-export function EmergencyKit({ kit, onDone }: { kit: string; onDone: () => void }) {
+export function EmergencyKit({
+  kit,
+  step,
+  onDone,
+}: {
+  kit: string;
+  step?: string;
+  onDone: () => void;
+}) {
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -30,48 +31,37 @@ export function EmergencyKit({ kit, onDone }: { kit: string; onDone: () => void 
   }
 
   return (
-    <Card className="w-full max-w-md" role="region" aria-labelledby="kit-title">
-      <CardHeader>
-        <CardTitle>
-          <h2 id="kit-title" ref={title} tabIndex={-1} className="outline-none">
-            Save your emergency kit
-          </h2>
-        </CardTitle>
-        <CardDescription>
-          Opening this vault on another device needs your Secret Key and your master password.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        <div className="flex items-center gap-3 rounded-2xl bg-muted p-4">
-          <IconKey aria-hidden className="shrink-0 text-muted-foreground" />
-          <p className="font-mono text-sm tracking-wide break-all select-all">{kit}</p>
-        </div>
-        {/* Static advice: the Alert's default role="alert" would talk over the focused kit title. */}
-        <Alert role="note">
+    <section aria-labelledby="kit-title" className="flex flex-col gap-6">
+      <GateHeader
+        id="kit-title"
+        step={step}
+        title="Save your emergency kit"
+        description="Opening this vault on another device needs your Secret Key and your master password."
+        titleRef={title}
+      />
+      <div className="flex items-center gap-3 rounded-2xl border bg-card p-4">
+        <IconKey aria-hidden className="shrink-0 text-brass" />
+        <p className="font-mono text-sm tracking-wide select-all">{kit}</p>
+      </div>
+      {/* Static advice: the Alert's default role="alert" would talk over the focused kit title. */}
+      <Alert role="note">
+        <IconAlertTriangle />
+        <AlertTitle>Write it down and keep it somewhere safe</AlertTitle>
+        <AlertDescription>Sarout can't recover your Secret Key or master password.</AlertDescription>
+      </Alert>
+      <Field orientation="horizontal">
+        <Checkbox id="kit-saved" checked={saved} onCheckedChange={(next) => setSaved(next === true)} />
+        <FieldLabel htmlFor="kit-saved">I've saved my Secret Key somewhere safe</FieldLabel>
+      </Field>
+      {error && (
+        <Alert variant="destructive">
           <IconAlertTriangle />
-          <AlertTitle>Write it down and keep it somewhere safe</AlertTitle>
-          <AlertDescription>Sarout can't recover your Secret Key or master password.</AlertDescription>
+          <AlertDescription>{error}</AlertDescription>
         </Alert>
-        <Field orientation="horizontal">
-          <Checkbox
-            id="kit-saved"
-            checked={saved}
-            onCheckedChange={(next) => setSaved(next === true)}
-          />
-          <FieldLabel htmlFor="kit-saved">I've saved my Secret Key somewhere safe</FieldLabel>
-        </Field>
-        {error && (
-          <Alert variant="destructive">
-            <IconAlertTriangle />
-            <AlertDescription>{error}</AlertDescription>
-          </Alert>
-        )}
-      </CardContent>
-      <CardFooter>
-        <Button className="w-full" disabled={!saved} onClick={confirmSaved}>
-          Continue
-        </Button>
-      </CardFooter>
-    </Card>
+      )}
+      <Button size="lg" className="w-full" disabled={!saved} onClick={confirmSaved}>
+        Continue
+      </Button>
+    </section>
   );
 }

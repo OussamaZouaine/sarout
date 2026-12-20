@@ -6,6 +6,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Spinner } from '@/components/ui/spinner';
 import { Logo } from './Logo';
 import { EmergencyKit } from './EmergencyKit';
+import { Gate } from './Gate';
 import { Onboarding } from './Onboarding';
 import { Unlock } from './Unlock';
 import { Vault } from './Vault';
@@ -65,7 +66,7 @@ function App() {
   switch (screen.kind) {
     case 'error':
       body = (
-        <Alert variant="destructive" className="max-w-md">
+        <Alert variant="destructive">
           <IconAlertTriangle />
           <AlertTitle>Could not check the vault</AlertTitle>
           <AlertDescription>{screen.message}</AlertDescription>
@@ -73,7 +74,7 @@ function App() {
       );
       break;
     case 'loading':
-      body = <Spinner aria-label="Checking for a vault" />;
+      body = <Spinner aria-label="Checking for a vault" className="self-center" />;
       break;
     case 'onboarding':
       // create_vault keeps the new vault unlocked, so onboarding ends in the vault.
@@ -98,15 +99,18 @@ function App() {
       break;
   }
 
-  return (
-    <main className="flex min-h-svh flex-col items-center justify-center gap-6 bg-background p-6 text-foreground">
-      <h1 className="flex items-center gap-2 font-heading text-2xl font-semibold">
-        <Logo className="size-8" />
-        Sarout
-      </h1>
-      {body}
-    </main>
-  );
+  if (screen.kind === 'unlocked') {
+    return (
+      <main className="flex min-h-svh flex-col items-center justify-center gap-6 bg-background p-6 text-foreground">
+        <h1 className="flex items-center gap-2 font-heading text-2xl font-semibold">
+          <Logo className="size-8" />
+          Sarout
+        </h1>
+        {body}
+      </main>
+    );
+  }
+  return <Gate>{body}</Gate>;
 }
 
 const root = document.getElementById('root');
