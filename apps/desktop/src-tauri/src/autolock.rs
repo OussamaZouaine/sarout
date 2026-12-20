@@ -17,7 +17,6 @@ pub enum Reason {
     Suspend,
 }
 
-/// The UI's channel for lock notices. Each page load registers a new one, replacing the last.
 #[derive(Default)]
 pub struct LockNotices(Mutex<Option<Channel<Reason>>>);
 
@@ -72,7 +71,8 @@ mod win {
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, MSG, PBT_APMSUSPEND,
         RegisterClassW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_POWERBROADCAST, WM_WTSSESSION_CHANGE,
-        WNDCLASSW, WTS_SESSION_LOCK,
+        WNDCLASSW, WTS_CONSOLE_DISCONNECT, WTS_REMOTE_DISCONNECT, WTS_SESSION_LOCK,
+        WTS_SESSION_LOGOFF,
     };
     use windows::core::w;
 
@@ -147,7 +147,7 @@ mod win {
             ) else {
                 return;
             };
-            let _ = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION);
+            register_session_notifications(hwnd);
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, None, 0, 0).as_bool() {
                 DispatchMessageW(&msg);
@@ -155,9 +155,38 @@ mod win {
         }
     }
 
+    // Fails when Sarout starts with Windows before the session service is ready, so it retries on
+    // another thread for a minute while this one keeps pumping messages (and still sees sleep).
+    fn register_session_notifications(hwnd: HWND) {
+        // SAFETY: registering a live window of this process; the call has no other preconditions.
+        if unsafe { WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) }.is_ok() {
+            return;
+        }
+        // HWND holds a raw pointer and isn't Send; the handle is valid process-wide.
+        let raw = hwnd.0 as isize;
+        thread::spawn(move || {
+            for _ in 0..12 {
+                thread::sleep(POLL);
+                let hwnd = HWND(raw as *mut _);
+                // SAFETY: as above; the window lives as long as the process.
+                if unsafe { WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) }.is_ok()
+                {
+                    return;
+                }
+            }
+        });
+    }
+
     extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         let reason = match (msg, wparam.0 as u32) {
-            (WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK) => Some(Reason::SessionLocked),
+            // Disconnects (closed RDP client, fast user switching) and logoff also leave the desk.
+            (
+                WM_WTSSESSION_CHANGE,
+                WTS_SESSION_LOCK
+                | WTS_REMOTE_DISCONNECT
+                | WTS_CONSOLE_DISCONNECT
+                | WTS_SESSION_LOGOFF,
+            ) => Some(Reason::SessionLocked),
             (WM_POWERBROADCAST, PBT_APMSUSPEND) => Some(Reason::Suspend),
             _ => None,
         };
