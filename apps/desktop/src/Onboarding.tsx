@@ -1,7 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
-import { type FormEvent, useState } from 'react';
-
-const MIN_PASSWORD_CHARS = 8;
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 
 type Step = { kind: 'form' } | { kind: 'creating' } | { kind: 'kit'; kit: string };
 
@@ -11,14 +9,16 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const kitTitle = useRef<HTMLHeadingElement>(null);
+
+  // The focused submit button disappears with the form; move focus so screen readers announce the kit.
+  useEffect(() => {
+    if (step.kind === 'kit') kitTitle.current?.focus();
+  }, [step.kind]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    // Counts code points like the Rust check, not UTF-16 units.
-    if ([...password].length < MIN_PASSWORD_CHARS) {
-      setError(`Use at least ${MIN_PASSWORD_CHARS} characters.`);
-      return;
-    }
+    // The length rule lives in sarout-core and fails before the KDF runs, so it isn't repeated here.
     if (password !== confirm) {
       setError("The passwords don't match.");
       return;
@@ -39,7 +39,9 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   if (step.kind === 'kit') {
     return (
       <section aria-labelledby="kit-title">
-        <h2 id="kit-title">Your emergency kit</h2>
+        <h2 id="kit-title" ref={kitTitle} tabIndex={-1}>
+          Your emergency kit
+        </h2>
         <p>Your Secret Key is:</p>
         <p className="kit">{step.kit}</p>
         <p>
