@@ -12,8 +12,11 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 sarout-core = { path = "../../../crates/sarout-core" }
+serde = { version = "1.0.230", features = ["derive"] }
 tauri = { version = "2", features = [] }
+uuid = "1.29.3"
 zeroize = { version = "1.9.2", features = ["serde"] }
 
 [dev-dependencies]
+serde_json = "1.0.157"
 tempfile = "3.27.0"

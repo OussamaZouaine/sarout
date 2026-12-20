@@ -2750,9 +2750,12 @@ name = "sarout-desktop"
 version = "0.0.0"
 dependencies = [
  "sarout-core",
+ "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tempfile",
+ "uuid",
  "zeroize",
 ]
 

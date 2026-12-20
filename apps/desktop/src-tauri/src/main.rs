@@ -2,9 +2,10 @@
 
 mod session;
 
-use sarout_core::{DpapiKeyStore, KdfParams, default_vault_path};
+use sarout_core::{DpapiKeyStore, ItemData, KdfParams, default_vault_path};
 use session::Session;
 use tauri::{AppHandle, Manager, RunEvent, State};
+use uuid::Uuid;
 use zeroize::Zeroizing;
 
 #[tauri::command]
@@ -65,6 +66,40 @@ fn confirm_kit_saved(session: State<'_, Session>) -> Result<(), String> {
     session::confirm_kit_saved(&path).map_err(|e| e.to_string())
 }
 
+fn parse_id(id: &str) -> Result<Uuid, String> {
+    Uuid::parse_str(id).map_err(|_| "invalid item id".to_owned())
+}
+
+#[tauri::command]
+fn list_items(session: State<'_, Session>) -> Result<Vec<session::ItemSummary>, String> {
+    session.with(|v| session::summaries(v))
+}
+
+// The one command that returns secrets: the detail and edit screens display them.
+#[tauri::command]
+fn get_item(session: State<'_, Session>, id: String) -> Result<ItemData, String> {
+    let id = parse_id(&id)?;
+    session.with(|v| v.get_item(id).map(|item| item.data.clone()))
+}
+
+#[tauri::command]
+fn save_item(
+    session: State<'_, Session>,
+    id: Option<String>,
+    data: ItemData,
+) -> Result<String, String> {
+    let id = id.as_deref().map(parse_id).transpose()?;
+    session
+        .with(|v| session::save(v, id, data))
+        .map(|id| id.to_string())
+}
+
+#[tauri::command]
+fn delete_item(session: State<'_, Session>, id: String) -> Result<(), String> {
+    let id = parse_id(&id)?;
+    session.with(|v| v.delete_item(id))
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(Session::default())
@@ -73,7 +108,11 @@ fn main() {
             create_vault,
             unlock,
             lock,
-            confirm_kit_saved
+            confirm_kit_saved,
+            list_items,
+            get_item,
+            save_item,
+            delete_item
         ])
         .build(tauri::generate_context!())
         .expect("failed to build the Sarout desktop app")
