@@ -1,0 +1,181 @@
+use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
+
+use serde::Serialize;
+use tauri::ipc::Channel;
+use tauri::{AppHandle, Manager};
+
+use crate::session::Session;
+
+pub const IDLE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reason {
+    Idle,
+    SessionLocked,
+    Suspend,
+}
+
+/// The UI's channel for lock notices. Each page load registers a new one, replacing the last.
+#[derive(Default)]
+pub struct LockNotices(Mutex<Option<Channel<Reason>>>);
+
+impl LockNotices {
+    pub fn set(&self, channel: Channel<Reason>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(channel);
+    }
+}
+
+pub fn lock(app: &AppHandle, reason: Reason) {
+    // Only an actual lock is announced, so a locked or vault-less screen is never switched.
+    if !app.state::<Session>().lock() {
+        return;
+    }
+    let notices = app.state::<LockNotices>();
+    let channel = notices.0.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(channel) = channel.as_ref() {
+        // The vault is locked either way; a closed page just misses the notice.
+        let _ = channel.send(reason);
+    }
+}
+
+/// Milliseconds since the last input, from two `GetTickCount` readings. The counter wraps every
+/// ~49.7 days, so plain subtraction would underflow right after a wrap.
+fn idle_ms(now: u32, last_input: u32) -> u32 {
+    now.wrapping_sub(last_input)
+}
+
+#[cfg(windows)]
+pub fn start(app: AppHandle) {
+    win::start(app);
+}
+
+#[cfg(not(windows))]
+pub fn start(_app: AppHandle) {}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod win {
+    use std::sync::OnceLock;
+    use std::thread;
+    use std::time::Duration;
+
+    use tauri::AppHandle;
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::System::RemoteDesktop::{
+        NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification,
+    };
+    use windows::Win32::System::SystemInformation::GetTickCount;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DispatchMessageW, GetMessageW, MSG, PBT_APMSUSPEND,
+        RegisterClassW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_POWERBROADCAST, WM_WTSSESSION_CHANGE,
+        WNDCLASSW, WTS_SESSION_LOCK,
+    };
+    use windows::core::w;
+
+    use super::{IDLE_TIMEOUT, Reason, idle_ms, lock};
+
+    const POLL: Duration = Duration::from_secs(5);
+
+    // The window procedure is a plain function, so it reaches the app through a static.
+    static APP: OnceLock<AppHandle> = OnceLock::new();
+
+    pub fn start(app: AppHandle) {
+        let idle_app = app.clone();
+        thread::spawn(move || {
+            loop {
+                thread::sleep(POLL);
+                if system_idle() >= IDLE_TIMEOUT {
+                    lock(&idle_app, Reason::Idle);
+                }
+            }
+        });
+        if APP.set(app).is_ok() {
+            thread::spawn(watch_session);
+        }
+    }
+
+    fn system_idle() -> Duration {
+        let mut info = LASTINPUTINFO {
+            cbSize: size_of::<LASTINPUTINFO>() as u32,
+            dwTime: 0,
+        };
+        // SAFETY: `info` is a live LASTINPUTINFO with cbSize set, as the call requires.
+        if !unsafe { GetLastInputInfo(&mut info) }.as_bool() {
+            return Duration::ZERO;
+        }
+        // SAFETY: no arguments, no preconditions.
+        let now = unsafe { GetTickCount() };
+        Duration::from_millis(idle_ms(now, info.dwTime).into())
+    }
+
+    // A hidden top-level window: message-only windows (HWND_MESSAGE) get neither
+    // WM_POWERBROADCAST nor session notifications. If any step fails, the idle timer still runs.
+    fn watch_session() {
+        let class = w!("SaroutLockWatcher");
+        // SAFETY: plain Win32 calls with valid arguments; `wndproc` matches WNDPROC, and the
+        // window and its message loop stay on this thread for the life of the process.
+        unsafe {
+            let Ok(module) = GetModuleHandleW(None) else {
+                return;
+            };
+            let wc = WNDCLASSW {
+                lpfnWndProc: Some(wndproc),
+                hInstance: module.into(),
+                lpszClassName: class,
+                ..Default::default()
+            };
+            if RegisterClassW(&wc) == 0 {
+                return;
+            }
+            let Ok(hwnd) = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                class,
+                w!("Sarout lock watcher"),
+                WINDOW_STYLE(0),
+                0,
+                0,
+                0,
+                0,
+                None,
+                None,
+                Some(module.into()),
+                None,
+            ) else {
+                return;
+            };
+            let _ = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION);
+            let mut msg = MSG::default();
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                DispatchMessageW(&msg);
+            }
+        }
+    }
+
+    extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        let reason = match (msg, wparam.0 as u32) {
+            (WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK) => Some(Reason::SessionLocked),
+            (WM_POWERBROADCAST, PBT_APMSUSPEND) => Some(Reason::Suspend),
+            _ => None,
+        };
+        if let (Some(reason), Some(app)) = (reason, APP.get()) {
+            lock(app, reason);
+        }
+        // SAFETY: forwards this window's own message unchanged.
+        unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn idle_time_survives_the_tick_counter_wrapping() {
+        assert_eq!(idle_ms(5_000, 2_000), 3_000);
+        assert_eq!(idle_ms(1_000, u32::MAX - 999), 2_000);
+    }
+}

@@ -21,6 +21,15 @@ impl Session {
         *self.0.lock().unwrap_or_else(PoisonError::into_inner) = vault;
     }
 
+    /// Locks the vault; true if it was unlocked.
+    pub fn lock(&self) -> bool {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+            .is_some()
+    }
+
     pub fn is_unlocked(&self) -> bool {
         self.0
             .lock()
@@ -283,6 +292,19 @@ mod tests {
         let as_note = ItemData::Note(sarout_core::Note::default());
         assert!(save(&mut vault, Some(id), as_note).is_err());
         assert_eq!(vault.get_item(id).unwrap().data.title(), "Zeta 2");
+    }
+
+    #[test]
+    fn lock_reports_only_an_actual_lock() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.db");
+        let (vault, _) = create(&path, PASSWORD, &MemoryKeyStore::default(), FAST_KDF).unwrap();
+        let session = Session::default();
+        session.set(Some(vault));
+
+        assert!(session.lock());
+        assert!(!session.is_unlocked());
+        assert!(!session.lock());
     }
 
     #[test]

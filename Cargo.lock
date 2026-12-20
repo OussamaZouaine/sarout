@@ -2756,6 +2756,7 @@ dependencies = [
  "tauri-build",
  "tempfile",
  "uuid",
+ "windows 0.101.0",
  "zeroize",
 ]
 
