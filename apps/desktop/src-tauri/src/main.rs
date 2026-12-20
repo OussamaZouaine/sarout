@@ -28,11 +28,13 @@ async fn create_vault(
     password: Zeroizing<String>,
 ) -> Result<Zeroizing<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let session = app.state::<Session>();
+        let opening = session.begin_open();
         let path = default_vault_path().ok_or("APPDATA is not set")?;
         let key_store = DpapiKeyStore::default_location().map_err(|e| e.to_string())?;
         let (vault, kit) = session::create(&path, &password, &key_store, KdfParams::DEFAULT)
             .map_err(|e| e.to_string())?;
-        app.state::<Session>().set(Some(vault));
+        opening.finish(vault)?;
         Ok(kit)
     })
     .await
@@ -45,11 +47,13 @@ async fn unlock(
     password: Zeroizing<String>,
 ) -> Result<Option<Zeroizing<String>>, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let session = app.state::<Session>();
+        let opening = session.begin_open();
         let path = default_vault_path().ok_or("APPDATA is not set")?;
         let key_store = DpapiKeyStore::default_location().map_err(|e| e.to_string())?;
         let (vault, kit) = session::unlock(&path, &password, &key_store, KdfParams::DEFAULT)
             .map_err(|e| e.to_string())?;
-        app.state::<Session>().set(Some(vault));
+        opening.finish(vault)?;
         Ok(kit)
     })
     .await
@@ -58,10 +62,9 @@ async fn unlock(
 
 #[tauri::command]
 fn lock(session: State<'_, Session>) {
-    session.set(None);
+    session.lock();
 }
 
-// Called on every page load: an auto-lock (idle, Windows lock, sleep) tells the UI through this channel.
 #[tauri::command]
 fn watch_lock(notices: State<'_, LockNotices>, on_locked: Channel<autolock::Reason>) {
     notices.set(on_locked);
@@ -144,7 +147,7 @@ fn main() {
             // The event loop ends the process without dropping managed state, so the vault keys
             // would never be zeroized: lock explicitly on the way out.
             if let RunEvent::Exit = event {
-                app.state::<Session>().set(None);
+                app.state::<Session>().lock();
             }
         });
 }

@@ -1,6 +1,6 @@
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use sarout_core::{
@@ -11,39 +11,77 @@ use serde::Serialize;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-// Replacing the vault with `None` drops it, which zeroizes its keys.
 #[derive(Default)]
-pub struct Session(Mutex<Option<UnlockedVault>>);
+struct State {
+    // Dropping the vault zeroizes its keys.
+    vault: Option<UnlockedVault>,
+    // Bumped by every lock, so an unlock or create whose KDF was running at the time can't store
+    // its vault afterwards (Win+L during the ~0.5 s KDF would otherwise leave it unlocked).
+    epoch: u64,
+    opening: u32,
+}
+
+#[derive(Default)]
+pub struct Session(Mutex<State>);
+
+/// An unlock or create in progress. Dropping it without `finish` (an error or a panic) just ends it.
+pub struct Opening<'a> {
+    session: &'a Session,
+    epoch: u64,
+}
 
 impl Session {
-    pub fn set(&self, vault: Option<UnlockedVault>) {
+    fn state(&self) -> MutexGuard<'_, State> {
         // A panic while the lock was held must not keep the vault unlocked: take the lock over.
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = vault;
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Locks the vault; true if it was unlocked.
+    pub fn begin_open(&self) -> Opening<'_> {
+        let mut state = self.state();
+        state.opening += 1;
+        Opening {
+            session: self,
+            epoch: state.epoch,
+        }
+    }
+
+    /// True if this changed anything: it dropped the vault or voided an unlock or create in
+    /// progress (the UI must then leave whatever screen that unlock was going to replace).
     pub fn lock(&self) -> bool {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-            .is_some()
+        let mut state = self.state();
+        state.epoch += 1;
+        state.vault.take().is_some() || state.opening > 0
     }
 
     pub fn is_unlocked(&self) -> bool {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_some()
+        self.state().vault.is_some()
     }
 
     pub fn with<R, E: ToString>(
         &self,
         f: impl FnOnce(&mut UnlockedVault) -> Result<R, E>,
     ) -> Result<R, String> {
-        let mut guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let vault = guard.as_mut().ok_or("the vault is locked")?;
+        let mut state = self.state();
+        let vault = state.vault.as_mut().ok_or("the vault is locked")?;
         f(vault).map_err(|e| e.to_string())
+    }
+}
+
+impl Opening<'_> {
+    /// Stores the vault unless a lock came in since `begin_open`; then the vault is dropped.
+    pub fn finish(self, vault: UnlockedVault) -> Result<(), String> {
+        let mut state = self.session.state();
+        if state.epoch != self.epoch {
+            return Err("the vault was locked while it was opening".into());
+        }
+        state.vault = Some(vault);
+        Ok(())
+    }
+}
+
+impl Drop for Opening<'_> {
+    fn drop(&mut self) {
+        self.session.state().opening -= 1;
     }
 }
 
@@ -298,12 +336,28 @@ mod tests {
     fn lock_reports_only_an_actual_lock() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("vault.db");
-        let (vault, _) = create(&path, PASSWORD, &MemoryKeyStore::default(), FAST_KDF).unwrap();
+        let keys = MemoryKeyStore::default();
+        let (vault, _) = create(&path, PASSWORD, &keys, FAST_KDF).unwrap();
         let session = Session::default();
-        session.set(Some(vault));
+        session.begin_open().finish(vault).unwrap();
 
         assert!(session.lock());
         assert!(!session.is_unlocked());
+        assert!(!session.lock());
+
+        // A lock while the KDF runs voids that unlock and still counts as a lock.
+        let opening = session.begin_open();
+        let (vault, _) = unlock(&path, PASSWORD, &keys, FAST_KDF).unwrap();
+        assert!(session.lock());
+        assert!(opening.finish(vault).is_err());
+        assert!(!session.is_unlocked());
+        assert!(
+            !session.lock(),
+            "a voided unlock must not count as still opening"
+        );
+
+        // A failed unlock (opening dropped unfinished) leaves nothing behind either.
+        drop(session.begin_open());
         assert!(!session.lock());
     }
 
