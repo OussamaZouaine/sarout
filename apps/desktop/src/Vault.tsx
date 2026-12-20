@@ -74,8 +74,9 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
     if (focusNext.current === 'detail' && detailTitle.current) {
       detailTitle.current.focus();
       focusNext.current = null;
-    } else if (focusNext.current === 'list' && list.current) {
-      list.current.focus();
+    } else if (focusNext.current === 'list') {
+      // No list once the last item is gone; the search box is the next stable place.
+      (list.current ?? search.current)?.focus();
       focusNext.current = null;
     }
   });
@@ -192,7 +193,12 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
         key={mode.kind === 'edit' ? mode.id : `new-${mode.type}`}
         target={mode.kind === 'edit' ? { id: mode.id } : { kind: mode.type }}
         onSaved={(id) => finishEdit(id, 'detail')}
-        onDeleted={() => finishEdit(null, 'list')}
+        onDeleted={() => {
+          // Drop it now, so focus doesn't land on a list the reload is about to replace.
+          const gone = mode.kind === 'edit' ? mode.id : null;
+          setItems((l) => l && l.filter((i) => i.id !== gone));
+          finishEdit(null, 'list');
+        }}
         onCancel={() => finishEdit(mode.kind === 'edit' ? mode.id : selectedId, 'detail')}
         onCopied={onCopied}
       />
