@@ -1,4 +1,11 @@
-import { IconAlertTriangle, IconArrowLeft, IconEye, IconEyeOff, IconWand } from '@tabler/icons-react';
+import {
+  IconAlertTriangle,
+  IconArrowLeft,
+  IconCopy,
+  IconEye,
+  IconEyeOff,
+  IconWand,
+} from '@tabler/icons-react';
 import { invoke } from '@tauri-apps/api/core';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -14,6 +21,7 @@ import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
+import { CopyButton } from './CopyButton';
 import { Generator } from './Generator';
 import { type ItemData, blankItem } from './items';
 
@@ -114,12 +122,23 @@ export function ItemForm({ target, onBack }: { target: Target; onBack: () => voi
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="item-user">Username</FieldLabel>
-                    <Input
-                      id="item-user"
-                      autoComplete="off"
-                      value={data.username}
-                      onValueChange={(username) => patch({ username })}
-                    />
+                    <div className="flex gap-2">
+                      <Input
+                        id="item-user"
+                        autoComplete="off"
+                        className="flex-1"
+                        value={data.username}
+                        onValueChange={(username) => patch({ username })}
+                      />
+                      <CopyButton
+                        label="Copy username"
+                        what="Username"
+                        icon={IconCopy}
+                        disabled={!data.username}
+                        copy={() => invoke('copy_text', { text: data.username })}
+                        onResult={setError}
+                      />
+                    </div>
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="item-password">Password</FieldLabel>
@@ -142,6 +161,14 @@ export function ItemForm({ target, onBack }: { target: Target; onBack: () => voi
                       >
                         {reveal ? <IconEyeOff aria-hidden /> : <IconEye aria-hidden />}
                       </Button>
+                      <CopyButton
+                        label="Copy password"
+                        what="Password"
+                        icon={IconCopy}
+                        disabled={!data.password}
+                        copy={() => invoke('copy_text', { text: data.password })}
+                        onResult={setError}
+                      />
                       <Button
                         type="button"
                         variant="outline"
