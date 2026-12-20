@@ -52,7 +52,16 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} />{' '}
           I've saved my Secret Key somewhere safe
         </label>
-        <button type="button" disabled={!saved} onClick={onDone}>
+        {error && <p role="alert">{error}</p>}
+        <button
+          type="button"
+          disabled={!saved}
+          onClick={() =>
+            invoke('confirm_kit_saved')
+              .then(onDone)
+              .catch((e: unknown) => setError(String(e)))
+          }
+        >
           Continue
         </button>
       </section>
