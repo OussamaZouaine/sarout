@@ -22,6 +22,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const [step, setStep] = useState<Step>({ kind: 'form' });
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [mismatch, setMismatch] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const kitTitle = useRef<HTMLHeadingElement>(null);
@@ -44,13 +45,14 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   async function submit(event: FormEvent) {
     event.preventDefault();
     // The length rule lives in sarout-core and fails before the KDF runs, so it isn't repeated here.
+    setError(null);
     if (password !== confirm) {
-      setError("The passwords don't match.");
+      setMismatch(true);
       confirmInput.current?.focus();
       confirmInput.current?.select();
       return;
     }
-    setError(null);
+    setMismatch(false);
     setStep({ kind: 'creating' });
     try {
       const kit = await invoke<string>('create_vault', { password });
@@ -64,8 +66,9 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     }
   }
 
+  // Returning the promise keeps the ui-sdk Button pending, so a double click sends one call.
   function confirmSaved() {
-    invoke('confirm_kit_saved')
+    return invoke('confirm_kit_saved')
       .then(onDone)
       .catch((e: unknown) => setError(String(e)));
   }
@@ -132,7 +135,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
       <CardContent>
         <form id="create-vault" aria-labelledby="create-title" onSubmit={submit}>
           <FieldGroup>
-            <Field data-invalid={error ? true : undefined}>
+            <Field>
               <FieldLabel htmlFor="password">Master password</FieldLabel>
               <Input
                 ref={passwordInput}
@@ -143,11 +146,11 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
                 value={password}
                 onValueChange={setPassword}
                 disabled={creating}
-                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? 'create-error' : undefined}
                 required
               />
             </Field>
-            <Field data-invalid={error ? true : undefined}>
+            <Field data-invalid={mismatch ? true : undefined}>
               <FieldLabel htmlFor="confirm">Repeat master password</FieldLabel>
               <Input
                 ref={confirmInput}
@@ -157,11 +160,17 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
                 value={confirm}
                 onValueChange={setConfirm}
                 disabled={creating}
-                aria-invalid={error ? true : undefined}
+                aria-invalid={mismatch ? true : undefined}
                 required
               />
-              {error && <FieldError>{error}</FieldError>}
+              {mismatch && <FieldError>The passwords don't match.</FieldError>}
             </Field>
+            {error && (
+              <Alert variant="destructive" id="create-error">
+                <IconAlertTriangle />
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
           </FieldGroup>
         </form>
       </CardContent>
