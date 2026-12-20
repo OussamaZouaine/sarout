@@ -64,9 +64,14 @@ async fn unlock(
 }
 
 #[tauri::command]
-fn lock(session: State<'_, Session>, clipboard: State<'_, Clipboard>) {
-    session.lock();
-    clipboard.clear();
+async fn lock(app: AppHandle) -> Result<(), String> {
+    // spawn_blocking: it waits for a copy in progress, and clearing may retry a busy clipboard.
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Session>().lock();
+        clipboard::clear_soon(&app);
+    })
+    .await
+    .map_err(|e| format!("locking failed: {e}"))
 }
 
 #[tauri::command]
@@ -184,7 +189,7 @@ fn main() {
             // would never be zeroized: lock explicitly on the way out.
             if let RunEvent::Exit = event {
                 app.state::<Session>().lock();
-                app.state::<Clipboard>().clear();
+                clipboard::clear_before_exit(app);
             }
         });
 }

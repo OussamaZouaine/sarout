@@ -5,7 +5,7 @@ use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 
-use crate::clipboard::Clipboard;
+use crate::clipboard;
 use crate::session::Session;
 
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
@@ -29,13 +29,15 @@ impl LockNotices {
 
 pub fn lock(app: &AppHandle, reason: Reason) {
     let locked = app.state::<Session>().lock();
-    // After the session lock, never before: a copy in progress holds that lock, so by now its
-    // value is on the clipboard for this clear to remove.
-    app.state::<Clipboard>().clear();
-    // Only an actual lock is announced, so a locked or vault-less screen is never switched.
+    // The idle poller calls this every few seconds once the limit passes; an already locked
+    // vault has nothing to clear (the lock that locked it cleared or is retrying), and a locked
+    // or vault-less screen is never switched.
     if !locked {
         return;
     }
+    // After the session lock, never before: a copy in progress holds that lock, so by now its
+    // value is on the clipboard for this clear to remove.
+    clipboard::clear_soon(app);
     let notices = app.state::<LockNotices>();
     let channel = notices.0.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(channel) = channel.as_ref() {
