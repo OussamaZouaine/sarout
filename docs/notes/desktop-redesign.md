@@ -1,6 +1,13 @@
-# Desktop redesign (in progress, branch `feat/desktop-redesign`, stacked on `feat/desktop-tray`)
+# Desktop redesign (in progress, branch `feat/desktop-redesign`, on top of `main`)
 
-Goal (user, 2026-12-20): a distinctive, vault-logical UI for every screen; the window sized so pages never scroll (only the item list scrolls inside its pane). Done so far: window 1040x700, min 900x620 (`tauri.conf.json`).
+Goal (user, 2026-12-20): a distinctive, vault-logical UI for every screen; the window sized so pages never scroll (only the item list scrolls inside its pane).
+
+Phases (one or more commits each):
+
+1. ✅ Window 1040x700, min 900x620 (`tauri.conf.json`); palette and fonts (`index.css`, Geist removed).
+2. ✅ Gate screens: `Gate.tsx` (`Gate` layout, `GateHeader`), `Khatam.tsx` (states still/turning/open, `shake` counter keys the svg; CSS in `index.css`). `Unlock` waits `KHATAM_OPEN_MS` before `onUnlocked` unless reduced motion. `EmergencyKit` takes an optional `step`.
+3. Vault: toolbar + list pane + read-only detail pane, edit/new in the pane, shortcuts. `main.tsx` still wraps `Vault` in the old centred layout until then.
+4. Clipboard pill, copy-check motion, colored passwords, button press scale.
 
 ## Design plan
 
