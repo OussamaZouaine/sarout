@@ -2,7 +2,9 @@
 
 mod session;
 
-use sarout_core::{DpapiKeyStore, ItemData, KdfParams, default_vault_path};
+use sarout_core::{
+    DpapiKeyStore, GeneratorOptions, ItemData, KdfParams, default_vault_path, generate,
+};
 use session::Session;
 use tauri::{AppHandle, Manager, RunEvent, State};
 use uuid::Uuid;
@@ -100,6 +102,12 @@ fn delete_item(session: State<'_, Session>, id: String) -> Result<(), String> {
     session.with(|v| v.delete_item(id))
 }
 
+// Needs no unlocked vault: it reads nothing from it.
+#[tauri::command]
+fn generate_password(options: GeneratorOptions) -> Result<Zeroizing<String>, String> {
+    generate(&options, None).map_err(|e| e.to_string())
+}
+
 fn main() {
     tauri::Builder::default()
         .manage(Session::default())
@@ -112,7 +120,8 @@ fn main() {
             list_items,
             get_item,
             save_item,
-            delete_item
+            delete_item,
+            generate_password
         ])
         .build(tauri::generate_context!())
         .expect("failed to build the Sarout desktop app")
