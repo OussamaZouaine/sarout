@@ -1,13 +1,33 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use sarout_core::{DpapiKeyStore, KdfParams, create_account, default_vault_path};
+use zeroize::Zeroizing;
+
 #[tauri::command]
 fn vault_exists() -> bool {
-    sarout_core::default_vault_path().is_some_and(|p| p.is_file())
+    default_vault_path().is_some_and(|p| p.is_file())
+}
+
+/// Creates the vault and returns the emergency kit (the Secret Key as `SR1-...`), never the vault key.
+// Async + spawn_blocking: a sync command runs on the main thread, and Argon2 would freeze the window.
+#[tauri::command]
+async fn create_vault(password: Zeroizing<String>) -> Result<Zeroizing<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = default_vault_path().ok_or("APPDATA is not set")?;
+        let key_store = DpapiKeyStore::default_location().map_err(|e| e.to_string())?;
+        let (vault, secret_key) = create_account(&path, &password, &key_store, KdfParams::DEFAULT)
+            .map_err(|e| e.to_string())?;
+        // Locked right away: nothing stays unlocked in memory until auto-lock exists.
+        drop(vault);
+        Ok(secret_key.to_kit_string())
+    })
+    .await
+    .map_err(|_| "creating the vault failed".to_string())?
 }
 
 fn main() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![vault_exists])
+        .invoke_handler(tauri::generate_handler![vault_exists, create_vault])
         .run(tauri::generate_context!())
         .expect("failed to run the Sarout desktop app");
 }
