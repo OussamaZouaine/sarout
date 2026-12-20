@@ -152,6 +152,7 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
                       label={`Copy password for ${item.title || 'Untitled'}`}
                       what="Password"
                       icon={IconPassword}
+                      disabled={!item.has_password}
                       copy={() => invoke('copy_item_field', { id: item.id, field: 'password' })}
                       onResult={setError}
                     />

@@ -92,6 +92,7 @@ pub struct ItemSummary {
     pub kind: &'static str,
     pub title: String,
     pub subtitle: String,
+    pub has_password: bool,
 }
 
 pub fn summaries(vault: &UnlockedVault) -> Result<Vec<ItemSummary>, Error> {
@@ -99,15 +100,16 @@ pub fn summaries(vault: &UnlockedVault) -> Result<Vec<ItemSummary>, Error> {
         .list_items()?
         .into_iter()
         .map(|item| {
-            let (kind, subtitle) = match &item.data {
-                ItemData::Login(l) => ("login", l.username.clone()),
-                ItemData::Note(_) => ("note", String::new()),
+            let (kind, subtitle, has_password) = match &item.data {
+                ItemData::Login(l) => ("login", l.username.clone(), !l.password.is_empty()),
+                ItemData::Note(_) => ("note", String::new(), false),
             };
             ItemSummary {
                 id: item.id.to_string(),
                 kind,
                 title: item.data.title().to_owned(),
                 subtitle,
+                has_password,
             }
         })
         .collect();
@@ -329,6 +331,7 @@ mod tests {
         let titles: Vec<_> = list.iter().map(|s| s.title.as_str()).collect();
         assert_eq!(titles, ["alpha", "Zeta"]);
         assert_eq!(list[1].subtitle, "ann");
+        assert!(list[1].has_password && !list[0].has_password);
         assert!(
             !serde_json::to_string(&list)
                 .unwrap()

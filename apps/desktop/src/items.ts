@@ -26,6 +26,7 @@ export type ItemSummary = {
   kind: 'login' | 'note';
   title: string;
   subtitle: string;
+  has_password: boolean;
 };
 
 // The backend stamps `created_at` on add.
