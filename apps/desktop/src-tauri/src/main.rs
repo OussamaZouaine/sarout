@@ -7,7 +7,8 @@ mod session;
 use autolock::LockNotices;
 use clipboard::Clipboard;
 use sarout_core::{
-    DpapiKeyStore, GeneratorOptions, ItemData, KdfParams, default_vault_path, generate,
+    DpapiKeyStore, GeneratorOptions, ItemData, KdfParams, UnlockedVault, default_vault_path,
+    generate,
 };
 use session::Session;
 use tauri::ipc::Channel;
@@ -117,27 +118,33 @@ fn delete_item(session: State<'_, Session>, id: String) -> Result<(), String> {
     session.with(|v| v.delete_item(id))
 }
 
-#[tauri::command]
-fn copy_item_field(
+// The write runs under the session lock: a lock that lands mid-copy waits for it, and the clear
+// that follows every lock then removes the value. spawn_blocking: when another app holds the
+// clipboard, opening it retries for up to 200 ms, which would freeze the window.
+async fn copy_while_unlocked(
     app: AppHandle,
-    session: State<'_, Session>,
-    clipboard: State<'_, Clipboard>,
-    id: String,
-    field: session::Field,
+    value: impl FnOnce(&mut UnlockedVault) -> Result<Zeroizing<String>, String> + Send + 'static,
 ) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Session>().with(|v| {
+            let text = value(v)?;
+            app.state::<Clipboard>().copy(&app, &text)
+        })
+    })
+    .await
+    .map_err(|e| format!("copying failed: {e}"))?
+}
+
+#[tauri::command]
+async fn copy_item_field(app: AppHandle, id: String, field: session::Field) -> Result<(), String> {
     let id = parse_id(&id)?;
-    let value = session.with(|v| session::field(v, id, field))?;
-    clipboard.copy(&app, &value)
+    copy_while_unlocked(app, move |v| session::field(v, id, field)).await
 }
 
 // For the edit form, which copies what is in its fields, saved or not (a password just generated).
 #[tauri::command]
-fn copy_text(
-    app: AppHandle,
-    clipboard: State<'_, Clipboard>,
-    text: Zeroizing<String>,
-) -> Result<(), String> {
-    clipboard.copy(&app, &text)
+async fn copy_text(app: AppHandle, text: Zeroizing<String>) -> Result<(), String> {
+    copy_while_unlocked(app, move |_| Ok(text)).await
 }
 
 // Needs no unlocked vault: it reads nothing from it.
