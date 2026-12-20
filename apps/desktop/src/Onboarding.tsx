@@ -24,7 +24,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  const kitTitle = useRef<HTMLDivElement>(null);
+  const kitTitle = useRef<HTMLHeadingElement>(null);
   const passwordInput = useRef<HTMLInputElement>(null);
   const confirmInput = useRef<HTMLInputElement>(null);
   const refocusPassword = useRef(false);
@@ -72,10 +72,12 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
 
   if (step.kind === 'kit') {
     return (
-      <Card className="w-full max-w-md" aria-labelledby="kit-title">
+      <Card className="w-full max-w-md" role="region" aria-labelledby="kit-title">
         <CardHeader>
-          <CardTitle id="kit-title" ref={kitTitle} tabIndex={-1} className="outline-none">
-            Save your emergency kit
+          <CardTitle>
+            <h2 id="kit-title" ref={kitTitle} tabIndex={-1} className="outline-none">
+              Save your emergency kit
+            </h2>
           </CardTitle>
           <CardDescription>
             Opening this vault on another device needs your Secret Key and your master password.
@@ -86,7 +88,8 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
             <IconKey aria-hidden className="shrink-0 text-muted-foreground" />
             <p className="font-mono text-sm tracking-wide break-all select-all">{step.kit}</p>
           </div>
-          <Alert>
+          {/* Static advice: the Alert's default role="alert" would talk over the focused kit title. */}
+          <Alert role="note">
             <IconAlertTriangle />
             <AlertTitle>Write it down and keep it somewhere safe</AlertTitle>
             <AlertDescription>Sarout can't recover your Secret Key or master password.</AlertDescription>
@@ -119,13 +122,15 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   return (
     <Card className="w-full max-w-md">
       <CardHeader>
-        <CardTitle>Create your vault</CardTitle>
+        <CardTitle>
+          <h2 id="create-title">Create your vault</h2>
+        </CardTitle>
         <CardDescription>
           Your master password unlocks Sarout. Nobody can reset it, so pick one you'll remember.
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form id="create-vault" onSubmit={submit}>
+        <form id="create-vault" aria-labelledby="create-title" onSubmit={submit}>
           <FieldGroup>
             <Field data-invalid={error ? true : undefined}>
               <FieldLabel htmlFor="password">Master password</FieldLabel>
@@ -162,7 +167,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
       </CardContent>
       <CardFooter>
         <Button type="submit" form="create-vault" className="w-full" disabled={creating}>
-          {creating && <Spinner data-icon="inline-start" />}
+          {creating && <Spinner data-icon="inline-start" aria-hidden />}
           {creating ? 'Creating…' : 'Create vault'}
         </Button>
       </CardFooter>
