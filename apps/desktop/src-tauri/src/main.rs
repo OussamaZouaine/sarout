@@ -5,11 +5,13 @@ use zeroize::Zeroizing;
 
 #[tauri::command]
 fn vault_exists() -> bool {
-    default_vault_path().is_some_and(|p| p.is_file())
+    // exists(), not is_file(): create_account refuses any existing path, so onboarding couldn't succeed.
+    default_vault_path().is_some_and(|p| p.exists())
 }
 
-/// Creates the vault and returns the emergency kit (the Secret Key as `SR1-...`), never the vault key.
+/// Returns the emergency kit string, never the vault key.
 // Async + spawn_blocking: a sync command runs on the main thread, and Argon2 would freeze the window.
+// Zeroizing wipes only this copy of the password: the WebView and the IPC/serde buffers keep theirs.
 #[tauri::command]
 async fn create_vault(password: Zeroizing<String>) -> Result<Zeroizing<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -22,7 +24,7 @@ async fn create_vault(password: Zeroizing<String>) -> Result<Zeroizing<String>, 
         Ok(secret_key.to_kit_string())
     })
     .await
-    .map_err(|_| "creating the vault failed".to_string())?
+    .map_err(|e| format!("creating the vault failed: {e}"))?
 }
 
 fn main() {
