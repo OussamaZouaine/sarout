@@ -27,24 +27,55 @@ impl Clipboard {
         let app = app.clone();
         thread::spawn(move || {
             thread::sleep(CLEAR_AFTER);
-            app.state::<Clipboard>().clear_if(seq);
+            while !app.state::<Clipboard>().clear_if(seq) {
+                thread::sleep(RETRY_EVERY);
+            }
         });
         Ok(())
     }
 
-    /// On lock and exit: the 30 s timer dies with the process, and a locked vault shouldn't leave
-    /// a password behind.
-    pub fn clear(&self) {
-        if let Some(seq) = self.last().take() {
-            win::clear_if(seq);
-        }
+    /// One attempt; false only when another app held the clipboard. The sequence number is kept
+    /// until a clear gets through, so a busy clipboard can't make us forget the copy.
+    pub fn clear(&self) -> bool {
+        let seq = *self.last();
+        seq.is_none_or(|seq| self.clear_if(seq))
     }
 
-    fn clear_if(&self, seq: u32) {
+    fn clear_if(&self, seq: u32) -> bool {
         let mut last = self.last();
-        if *last == Some(seq) {
-            *last = None;
-            win::clear_if(seq);
+        if *last != Some(seq) {
+            return true;
+        }
+        if !win::clear_if(seq) {
+            return false;
+        }
+        *last = None;
+        true
+    }
+}
+
+const RETRY_EVERY: Duration = Duration::from_secs(1);
+
+/// On lock: a locked vault shouldn't leave a password behind, even when a clipboard monitor
+/// holds the clipboard at that moment, so a busy clipboard is retried in the background.
+pub fn clear_soon(app: &AppHandle) {
+    if app.state::<Clipboard>().clear() {
+        return;
+    }
+    let app = app.clone();
+    thread::spawn(move || {
+        while !app.state::<Clipboard>().clear() {
+            thread::sleep(RETRY_EVERY);
+        }
+    });
+}
+
+/// On exit the process ends with no background thread left to retry, so try a few times here.
+pub fn clear_before_exit(app: &AppHandle) {
+    let clipboard = app.state::<Clipboard>();
+    for _ in 0..5 {
+        if clipboard.clear() {
+            return;
         }
     }
 }
@@ -127,8 +158,11 @@ mod win {
         Ok(unsafe { GetClipboardSequenceNumber() })
     }
 
-    pub fn clear_if(seq: u32) {
-        let Ok(_open) = Open::new() else { return };
+    /// False when the clipboard couldn't be opened, so the caller retries.
+    pub fn clear_if(seq: u32) -> bool {
+        let Ok(_open) = Open::new() else {
+            return false;
+        };
         // SAFETY: the clipboard is open on this thread; checking while it is open means no other
         // app can copy between the check and the clear.
         unsafe {
@@ -136,6 +170,7 @@ mod win {
                 let _ = EmptyClipboard();
             }
         }
+        true
     }
 
     fn register(name: PCWSTR) -> Result<u32, String> {
@@ -181,12 +216,12 @@ mod win {
         // SAFETY: plain call.
         assert_eq!(first, unsafe { GetClipboardSequenceNumber() });
         let second = write("second").unwrap();
-        clear_if(first);
+        assert!(clear_if(first));
         assert!(
             has_text(),
             "a newer copy must survive the older copy's clear"
         );
-        clear_if(second);
+        assert!(clear_if(second));
         assert!(!has_text());
     }
 }
@@ -197,5 +232,7 @@ mod win {
         Err("copying is supported only on Windows".into())
     }
 
-    pub fn clear_if(_seq: u32) {}
+    pub fn clear_if(_seq: u32) -> bool {
+        true
+    }
 }
