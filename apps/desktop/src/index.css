@@ -128,6 +128,54 @@
     --chart-5: oklch(0.269 0 0);
 }
 
+/* The squares and the group turn about their own centre; `rotate` stacks on the static 45deg transform. */
+.khatam :is(g, rect) {
+    transform-box: fill-box;
+    transform-origin: center;
+}
+.khatam-b {
+    transform: rotate(45deg);
+}
+/* A square repeats every 90deg, so a 90deg loop is seamless. */
+.khatam[data-state="turning"] .khatam-a {
+    animation: khatam-spin 2.4s linear infinite;
+}
+.khatam[data-state="turning"] .khatam-b {
+    animation: khatam-spin 2.4s linear infinite reverse;
+}
+.khatam[data-state="open"] .khatam-turn {
+    animation: khatam-spin 450ms cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+.khatam[data-state="open"] .khatam-b {
+    animation: khatam-fold 450ms cubic-bezier(0.2, 0, 0, 1) forwards;
+}
+.khatam[data-shake][data-state="still"] .khatam-turn {
+    animation: khatam-shake 320ms ease-out;
+}
+@keyframes khatam-spin {
+    to { rotate: 90deg; }
+}
+@keyframes khatam-fold {
+    to { rotate: -45deg; }
+}
+@keyframes khatam-shake {
+    20% { rotate: -9deg; }
+    45% { rotate: 7deg; }
+    70% { rotate: -4deg; }
+    90% { rotate: 2deg; }
+}
+@keyframes khatam-pulse {
+    to { opacity: 0.4; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .khatam :is(g, rect) {
+        animation: none !important;
+    }
+    .khatam[data-state="turning"] {
+        animation: khatam-pulse 0.8s ease-in-out infinite alternate;
+    }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

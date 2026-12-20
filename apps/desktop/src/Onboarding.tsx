@@ -3,18 +3,11 @@ import { invoke } from '@tauri-apps/api/core';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { EmergencyKit } from './EmergencyKit';
+import { GateHeader } from './Gate';
 
 type Step = { kind: 'form' } | { kind: 'creating' } | { kind: 'kit'; kit: string };
 
@@ -62,67 +55,64 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     }
   }
 
-  if (step.kind === 'kit') return <EmergencyKit kit={step.kit} onDone={onDone} />;
+  if (step.kind === 'kit') {
+    return <EmergencyKit kit={step.kit} step="Step 2 of 2" onDone={onDone} />;
+  }
 
   const creating = step.kind === 'creating';
   return (
-    <Card className="w-full max-w-md">
-      <CardHeader>
-        <CardTitle>
-          <h2 id="create-title">Create your vault</h2>
-        </CardTitle>
-        <CardDescription>
-          Your master password unlocks Sarout. Nobody can reset it, so pick one you'll remember.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form id="create-vault" aria-labelledby="create-title" onSubmit={submit}>
-          <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor="password">Master password</FieldLabel>
-              <Input
-                ref={passwordInput}
-                id="password"
-                type="password"
-                autoFocus
-                autoComplete="new-password"
-                value={password}
-                onValueChange={setPassword}
-                disabled={creating}
-                aria-describedby={error ? 'create-error' : undefined}
-                required
-              />
-            </Field>
-            <Field data-invalid={mismatch ? true : undefined}>
-              <FieldLabel htmlFor="confirm">Repeat master password</FieldLabel>
-              <Input
-                ref={confirmInput}
-                id="confirm"
-                type="password"
-                autoComplete="new-password"
-                value={confirm}
-                onValueChange={setConfirm}
-                disabled={creating}
-                aria-invalid={mismatch ? true : undefined}
-                required
-              />
-              {mismatch && <FieldError>The passwords don't match.</FieldError>}
-            </Field>
-            {error && (
-              <Alert variant="destructive" id="create-error">
-                <IconAlertTriangle />
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
-          </FieldGroup>
-        </form>
-      </CardContent>
-      <CardFooter>
-        <Button type="submit" form="create-vault" className="w-full" disabled={creating}>
-          {creating && <Spinner data-icon="inline-start" aria-hidden />}
-          {creating ? 'Creating…' : 'Create vault'}
-        </Button>
-      </CardFooter>
-    </Card>
+    <>
+      <GateHeader
+        id="create-title"
+        step="Step 1 of 2"
+        title="Create your vault"
+        description="Your master password unlocks Sarout. Nobody can reset it, so pick one you'll remember."
+        khatam={creating ? 'turning' : 'still'}
+      />
+      <form aria-labelledby="create-title" onSubmit={submit}>
+        <FieldGroup>
+          <Field>
+            <FieldLabel htmlFor="password">Master password</FieldLabel>
+            <Input
+              ref={passwordInput}
+              id="password"
+              type="password"
+              autoFocus
+              autoComplete="new-password"
+              value={password}
+              onValueChange={setPassword}
+              disabled={creating}
+              aria-describedby={error ? 'create-error' : undefined}
+              required
+            />
+          </Field>
+          <Field data-invalid={mismatch ? true : undefined}>
+            <FieldLabel htmlFor="confirm">Repeat master password</FieldLabel>
+            <Input
+              ref={confirmInput}
+              id="confirm"
+              type="password"
+              autoComplete="new-password"
+              value={confirm}
+              onValueChange={setConfirm}
+              disabled={creating}
+              aria-invalid={mismatch ? true : undefined}
+              required
+            />
+            {mismatch && <FieldError>The passwords don't match.</FieldError>}
+          </Field>
+          {error && (
+            <Alert variant="destructive" id="create-error">
+              <IconAlertTriangle />
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
+          <Button type="submit" size="lg" className="w-full" disabled={creating}>
+            {creating && <Spinner data-icon="inline-start" aria-hidden />}
+            {creating ? 'Creating…' : 'Create vault'}
+          </Button>
+        </FieldGroup>
+      </form>
+    </>
   );
 }
