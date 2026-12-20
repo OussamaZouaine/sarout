@@ -4,7 +4,7 @@ mod session;
 
 use sarout_core::{DpapiKeyStore, KdfParams, default_vault_path};
 use session::Session;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, RunEvent, State};
 use zeroize::Zeroizing;
 
 #[tauri::command]
@@ -72,6 +72,13 @@ fn main() {
             lock,
             confirm_kit_saved
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to run the Sarout desktop app");
+        .build(tauri::generate_context!())
+        .expect("failed to build the Sarout desktop app")
+        .run(|app, event| {
+            // The event loop ends the process without dropping managed state, so the vault keys
+            // would never be zeroized: lock explicitly on the way out.
+            if let RunEvent::Exit = event {
+                app.state::<Session>().set(None);
+            }
+        });
 }
