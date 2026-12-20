@@ -28,9 +28,9 @@ impl Session {
             .is_some()
     }
 
-    pub fn with<R>(
+    pub fn with<R, E: ToString>(
         &self,
-        f: impl FnOnce(&mut UnlockedVault) -> Result<R, Error>,
+        f: impl FnOnce(&mut UnlockedVault) -> Result<R, E>,
     ) -> Result<R, String> {
         let mut guard = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let vault = guard.as_mut().ok_or("the vault is locked")?;
@@ -74,10 +74,16 @@ pub fn save(
     vault: &mut UnlockedVault,
     id: Option<Uuid>,
     mut data: ItemData,
-) -> Result<Uuid, Error> {
+) -> Result<Uuid, String> {
     match id {
         Some(id) => {
-            vault.update_item(id, &data)?;
+            // update_item keeps history and unknown fields only when the type is unchanged, so a
+            // type switch would silently drop them.
+            let stored = vault.get_item(id).map_err(|e| e.to_string())?;
+            if std::mem::discriminant(&stored.data) != std::mem::discriminant(&data) {
+                return Err("an item can't change type".into());
+            }
+            vault.update_item(id, &data).map_err(|e| e.to_string())?;
             Ok(id)
         }
         None => {
@@ -87,11 +93,12 @@ pub fn save(
                 ItemData::Note(n) => n.created_at = created,
             }
             let (vault_id, _) = vault
-                .vaults()?
+                .vaults()
+                .map_err(|e| e.to_string())?
                 .into_iter()
                 .next()
-                .ok_or(Error::VaultNotFound(Uuid::nil()))?;
-            vault.add_item(vault_id, &data)
+                .ok_or("this file holds no vault")?;
+            vault.add_item(vault_id, &data).map_err(|e| e.to_string())
         }
     }
 }
@@ -272,6 +279,10 @@ mod tests {
         assert_eq!(save(&mut vault, Some(id), edited).unwrap(), id);
         assert_eq!(vault.get_item(id).unwrap().data.title(), "Zeta 2");
         assert_eq!(summaries(&vault).unwrap().len(), 2);
+
+        let as_note = ItemData::Note(sarout_core::Note::default());
+        assert!(save(&mut vault, Some(id), as_note).is_err());
+        assert_eq!(vault.get_item(id).unwrap().data.title(), "Zeta 2");
     }
 
     #[test]
