@@ -47,7 +47,11 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
   useEffect(() => {
     let stale = false;
     invoke<ItemSummary[]>('list_items')
-      .then((l) => !stale && setItems(l))
+      .then((l) => {
+        if (stale) return;
+        setItems(l);
+        setError(null);
+      })
       .catch((e: unknown) => !stale && setError(String(e)));
     return () => {
       stale = true;
@@ -94,7 +98,17 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
     return () => clearTimeout(timer);
   }, [copied]);
 
-  const onCopied = (what: string) => setCopied((c) => ({ what, n: (c?.n ?? 0) + 1 }));
+  const onCopied = (what: string) => {
+    setError(null);
+    setCopied((c) => ({ what, n: (c?.n ?? 0) + 1 }));
+  };
+
+  // A user's pick: drop any pending focus move and the last item's error.
+  function select(id: string) {
+    focusNext.current = null;
+    setError(null);
+    setSelectedId(id);
+  }
 
   // Returning the promise keeps the ui-sdk Button pending until the vault is locked.
   function lock() {
@@ -154,8 +168,7 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
               : null;
     if (next !== null) {
       e.preventDefault();
-      focusNext.current = null;
-      setSelectedId(shown[next].id);
+      select(shown[next].id);
     } else if (e.key === 'Enter' && selected) {
       e.preventDefault();
       detailTitle.current?.focus();
@@ -256,7 +269,7 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
             onKeyDown={(e) => {
               if (e.key === 'ArrowDown' && shown.length) {
                 e.preventDefault();
-                if (!selected) setSelectedId(shown[0].id);
+                if (!selected) select(shown[0].id);
                 list.current?.focus();
               }
             }}
@@ -330,10 +343,7 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
                   id={`item-${item.id}`}
                   role="option"
                   aria-selected={item.id === selectedId}
-                  onClick={() => {
-                    focusNext.current = null;
-                    setSelectedId(item.id);
-                  }}
+                  onClick={() => select(item.id)}
                   className="flex cursor-default items-center gap-3 rounded-xl px-2.5 py-2 hover:bg-muted aria-selected:bg-accent aria-selected:text-accent-foreground group-focus-visible/list:aria-selected:ring-2 group-focus-visible/list:aria-selected:ring-ring/50"
                 >
                   <Monogram kind={item.kind} title={item.title} className="size-8 text-sm" />
