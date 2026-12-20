@@ -27,13 +27,13 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             &quit,
         ],
     )?;
-    let mut builder = TrayIconBuilder::with_id("main")
+    let builder = TrayIconBuilder::with_id("main")
         .tooltip("Sarout: locked")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => show(app),
-            "lock" => autolock::lock(app, Reason::Tray),
+            "lock" => lock_in_background(app, Reason::Tray),
             // Exit runs RunEvent::Exit, which locks the vault and clears our clipboard copy.
             "quit" => app.exit(0),
             _ => {}
@@ -48,27 +48,41 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
                 show(tray.app_handle());
             }
         });
-    if let Some(icon) = app.default_window_icon() {
-        builder = builder.icon(icon.clone());
-    }
-    let icon = builder.build(app)?;
+    // No icon means no way back to a hidden window, so that counts as no tray at all.
+    let image = app
+        .default_window_icon()
+        .ok_or_else(|| tauri::Error::AssetNotFound("tray icon".into()))?
+        .clone();
+    let icon = builder.icon(image).build(app)?;
     app.manage(Tray { icon, status, lock });
     Ok(())
 }
 
 /// Call after anything that can lock or unlock the vault.
 pub fn refresh(app: &AppHandle) {
-    let Some(tray) = app.try_state::<Tray>() else {
-        return;
-    };
-    let unlocked = app.state::<Session>().is_unlocked();
-    let state = if unlocked { "unlocked" } else { "locked" };
-    // Cosmetic: a failed menu update must not fail the lock or unlock that triggered it.
-    let _ = tray
-        .status
-        .set_text(if unlocked { "Unlocked" } else { "Locked" });
-    let _ = tray.lock.set_enabled(unlocked);
-    let _ = tray.icon.set_tooltip(Some(format!("Sarout: {state}")));
+    let handle = app.clone();
+    // Read and applied on the main thread, one refresh at a time, so the state read last is the
+    // one shown: an unlock and a lock refreshing from two threads can't leave a stale "Unlocked".
+    let _ = app.run_on_main_thread(move || {
+        let Some(tray) = handle.try_state::<Tray>() else {
+            return;
+        };
+        let unlocked = handle.state::<Session>().is_unlocked();
+        let state = if unlocked { "unlocked" } else { "locked" };
+        // Cosmetic: a failed menu update must not fail the lock or unlock that triggered it.
+        let _ = tray
+            .status
+            .set_text(if unlocked { "Unlocked" } else { "Locked" });
+        let _ = tray.lock.set_enabled(unlocked);
+        let _ = tray.icon.set_tooltip(Some(format!("Sarout: {state}")));
+    });
+}
+
+/// Locks off the main thread: the lock waits for a copy in progress and the clipboard clear can
+/// retry for up to 200 ms, which would freeze the window and the menu.
+pub fn lock_in_background(app: &AppHandle, reason: Reason) {
+    let app = app.clone();
+    std::thread::spawn(move || autolock::lock(&app, reason));
 }
 
 pub fn show(app: &AppHandle) {

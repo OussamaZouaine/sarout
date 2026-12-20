@@ -17,6 +17,7 @@ pub enum Reason {
     SessionLocked,
     Suspend,
     Tray,
+    Closed,
 }
 
 #[derive(Default)]
