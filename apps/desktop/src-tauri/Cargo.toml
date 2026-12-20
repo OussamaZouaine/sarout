@@ -13,7 +13,8 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 sarout-core = { path = "../../../crates/sarout-core" }
 serde = { version = "1.0.230", features = ["derive"] }
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2.5.5"
 uuid = "1.29.3"
 zeroize = { version = "1.9.2", features = ["serde"] }
 

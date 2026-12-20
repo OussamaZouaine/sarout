@@ -3,6 +3,7 @@
 mod autolock;
 mod clipboard;
 mod session;
+mod tray;
 
 use autolock::LockNotices;
 use clipboard::Clipboard;
@@ -12,7 +13,7 @@ use sarout_core::{
 };
 use session::Session;
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Manager, RunEvent, State};
+use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -38,6 +39,7 @@ async fn create_vault(
         let (vault, kit) = session::create(&path, &password, &key_store, KdfParams::DEFAULT)
             .map_err(|e| e.to_string())?;
         opening.finish(vault)?;
+        tray::refresh(&app);
         Ok(kit)
     })
     .await
@@ -57,6 +59,7 @@ async fn unlock(
         let (vault, kit) = session::unlock(&path, &password, &key_store, KdfParams::DEFAULT)
             .map_err(|e| e.to_string())?;
         opening.finish(vault)?;
+        tray::refresh(&app);
         Ok(kit)
     })
     .await
@@ -69,6 +72,7 @@ async fn lock(app: AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         app.state::<Session>().lock();
         clipboard::clear_soon(&app);
+        tray::refresh(&app);
     })
     .await
     .map_err(|e| format!("locking failed: {e}"))
@@ -160,12 +164,26 @@ fn generate_password(options: GeneratorOptions) -> Result<Zeroizing<String>, Str
 
 fn main() {
     tauri::Builder::default()
+        // Must be the first plugin. A second launch would open a second session next to the one
+        // hidden in the tray; it shows that one instead.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            tray::show(app)
+        }))
         .manage(Session::default())
         .manage(LockNotices::default())
         .manage(Clipboard::default())
         .setup(|app| {
             autolock::start(app.handle().clone());
+            tray::build(app.handle())?;
             Ok(())
+        })
+        // Closing hides to the tray: the app keeps running for auto-lock, the clipboard clear and,
+        // later, the browser extension. Quit is in the tray menu.
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
         })
         .invoke_handler(tauri::generate_handler![
             vault_exists,
