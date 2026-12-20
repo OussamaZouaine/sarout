@@ -8,3 +8,10 @@ edition = "2024"
 license = "MIT"
 repository = "https://github.com/OussamaZouaine/sarout"
 publish = false
+
+# Unoptimized Argon2 at the real parameters takes ~10 s, which makes every unlock in `tauri dev` crawl.
+[profile.dev.package.argon2]
+opt-level = 3
+
+[profile.dev.package.blake2]
+opt-level = 3
