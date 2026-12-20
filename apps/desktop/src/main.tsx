@@ -82,6 +82,8 @@ function App() {
     case 'locked':
       body = (
         <Unlock
+          // A lock during the key-turn delay drops the reply below; a fresh Unlock re-enables the form.
+          key={seenLocks}
           notice={screen.reason && LOCK_NOTICES[screen.reason]}
           onUnlocked={(kit) => {
             if (seenLocks !== locks.current) return;
