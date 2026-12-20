@@ -1,5 +1,20 @@
+import { IconAlertTriangle, IconKey } from '@tabler/icons-react';
 import { invoke } from '@tauri-apps/api/core';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { Spinner } from '@/components/ui/spinner';
 
 type Step = { kind: 'form' } | { kind: 'creating' } | { kind: 'kit'; kit: string };
 
@@ -9,7 +24,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  const kitTitle = useRef<HTMLHeadingElement>(null);
+  const kitTitle = useRef<HTMLDivElement>(null);
 
   // The focused submit button disappears with the form; move focus so screen readers announce the kit.
   useEffect(() => {
@@ -36,68 +51,105 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     }
   }
 
+  function confirmSaved() {
+    invoke('confirm_kit_saved')
+      .then(onDone)
+      .catch((e: unknown) => setError(String(e)));
+  }
+
   if (step.kind === 'kit') {
     return (
-      <section aria-labelledby="kit-title">
-        <h2 id="kit-title" ref={kitTitle} tabIndex={-1}>
-          Your emergency kit
-        </h2>
-        <p>Your Secret Key is:</p>
-        <p className="kit">{step.kit}</p>
-        <p>
-          Write it down and keep it somewhere safe. Opening this vault on another device needs it and
-          your master password, and Sarout can't recover either.
-        </p>
-        <label>
-          <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} />{' '}
-          I've saved my Secret Key somewhere safe
-        </label>
-        {error && <p role="alert">{error}</p>}
-        <button
-          type="button"
-          disabled={!saved}
-          onClick={() =>
-            invoke('confirm_kit_saved')
-              .then(onDone)
-              .catch((e: unknown) => setError(String(e)))
-          }
-        >
-          Continue
-        </button>
-      </section>
+      <Card className="w-full max-w-md" aria-labelledby="kit-title">
+        <CardHeader>
+          <CardTitle id="kit-title" ref={kitTitle} tabIndex={-1} className="outline-none">
+            Save your emergency kit
+          </CardTitle>
+          <CardDescription>
+            Opening this vault on another device needs your Secret Key and your master password.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-4">
+          <div className="flex items-center gap-3 rounded-2xl bg-muted p-4">
+            <IconKey aria-hidden className="shrink-0 text-muted-foreground" />
+            <p className="font-mono text-sm tracking-wide break-all select-all">{step.kit}</p>
+          </div>
+          <Alert>
+            <IconAlertTriangle />
+            <AlertTitle>Write it down and keep it somewhere safe</AlertTitle>
+            <AlertDescription>Sarout can't recover your Secret Key or master password.</AlertDescription>
+          </Alert>
+          <Field orientation="horizontal">
+            <Checkbox
+              id="kit-saved"
+              checked={saved}
+              onCheckedChange={(next) => setSaved(next === true)}
+            />
+            <FieldLabel htmlFor="kit-saved">I've saved my Secret Key somewhere safe</FieldLabel>
+          </Field>
+          {error && (
+            <Alert variant="destructive">
+              <IconAlertTriangle />
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
+        </CardContent>
+        <CardFooter>
+          <Button className="w-full" disabled={!saved} onClick={confirmSaved}>
+            Continue
+          </Button>
+        </CardFooter>
+      </Card>
     );
   }
 
   const creating = step.kind === 'creating';
   return (
-    <form onSubmit={submit} aria-labelledby="create-title">
-      <h2 id="create-title">Create your vault</h2>
-      <label>
-        Master password
-        <input
-          type="password"
-          autoComplete="new-password"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          disabled={creating}
-          required
-        />
-      </label>
-      <label>
-        Repeat master password
-        <input
-          type="password"
-          autoComplete="new-password"
-          value={confirm}
-          onChange={(e) => setConfirm(e.target.value)}
-          disabled={creating}
-          required
-        />
-      </label>
-      {error && <p role="alert">{error}</p>}
-      <button type="submit" disabled={creating}>
-        {creating ? 'Creating…' : 'Create vault'}
-      </button>
-    </form>
+    <Card className="w-full max-w-md">
+      <CardHeader>
+        <CardTitle>Create your vault</CardTitle>
+        <CardDescription>
+          Your master password unlocks Sarout. Nobody can reset it, so pick one you'll remember.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form id="create-vault" onSubmit={submit}>
+          <FieldGroup>
+            <Field data-invalid={error ? true : undefined}>
+              <FieldLabel htmlFor="password">Master password</FieldLabel>
+              <Input
+                id="password"
+                type="password"
+                autoComplete="new-password"
+                value={password}
+                onValueChange={setPassword}
+                disabled={creating}
+                aria-invalid={error ? true : undefined}
+                required
+              />
+            </Field>
+            <Field data-invalid={error ? true : undefined}>
+              <FieldLabel htmlFor="confirm">Repeat master password</FieldLabel>
+              <Input
+                id="confirm"
+                type="password"
+                autoComplete="new-password"
+                value={confirm}
+                onValueChange={setConfirm}
+                disabled={creating}
+                aria-invalid={error ? true : undefined}
+                required
+              />
+              {error && <FieldError>{error}</FieldError>}
+            </Field>
+          </FieldGroup>
+        </form>
+      </CardContent>
+      <CardFooter>
+        <Button type="submit" form="create-vault" className="w-full" disabled={creating}>
+          {creating && <Spinner data-icon="inline-start" />}
+          {creating ? 'Creating…' : 'Create vault'}
+        </Button>
+      </CardFooter>
+    </Card>
   );
 }
