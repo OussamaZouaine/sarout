@@ -28,9 +28,12 @@ impl LockNotices {
 }
 
 pub fn lock(app: &AppHandle, reason: Reason) {
+    let locked = app.state::<Session>().lock();
+    // After the session lock, never before: a copy in progress holds that lock, so by now its
+    // value is on the clipboard for this clear to remove.
     app.state::<Clipboard>().clear();
     // Only an actual lock is announced, so a locked or vault-less screen is never switched.
-    if !app.state::<Session>().lock() {
+    if !locked {
         return;
     }
     let notices = app.state::<LockNotices>();
