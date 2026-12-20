@@ -3,7 +3,9 @@ import {
   IconKey,
   IconLock,
   IconNote,
+  IconPassword,
   IconPlus,
+  IconUser,
 } from '@tabler/icons-react';
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useRef, useState } from 'react';
@@ -12,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
+import { CopyButton } from './CopyButton';
 import { ItemForm } from './ItemForm';
 import type { ItemSummary } from './items';
 
@@ -113,10 +116,10 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
         ) : (
           <ul className="flex flex-col gap-1">
             {shown.map((item) => (
-              <li key={item.id}>
+              <li key={item.id} className="flex items-center gap-1">
                 <button
                   type="button"
-                  className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/30"
+                  className="flex min-w-0 flex-1 items-center gap-3 rounded-xl px-3 py-2 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/30"
                   onClick={() => setView({ kind: 'form', target: { id: item.id } })}
                 >
                   {item.kind === 'login' ? (
@@ -135,6 +138,25 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
                     )}
                   </span>
                 </button>
+                {item.kind === 'login' && (
+                  <>
+                    <CopyButton
+                      label={`Copy username for ${item.title || 'Untitled'}`}
+                      what="Username"
+                      icon={IconUser}
+                      disabled={!item.subtitle}
+                      copy={() => invoke('copy_item_field', { id: item.id, field: 'username' })}
+                      onResult={setError}
+                    />
+                    <CopyButton
+                      label={`Copy password for ${item.title || 'Untitled'}`}
+                      what="Password"
+                      icon={IconPassword}
+                      copy={() => invoke('copy_item_field', { id: item.id, field: 'password' })}
+                      onResult={setError}
+                    />
+                  </>
+                )}
               </li>
             ))}
           </ul>
