@@ -1,22 +1,8 @@
-import {
-  IconAlertTriangle,
-  IconArrowLeft,
-  IconCopy,
-  IconEye,
-  IconEyeOff,
-  IconWand,
-} from '@tabler/icons-react';
+import { IconAlertTriangle, IconCopy, IconEye, IconEyeOff, IconWand } from '@tabler/icons-react';
 import { invoke } from '@tauri-apps/api/core';
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
@@ -27,7 +13,19 @@ import { type ItemData, blankItem } from './items';
 
 type Target = { id: string } | { kind: ItemData['type'] };
 
-export function ItemForm({ target, onBack }: { target: Target; onBack: () => void }) {
+export function ItemForm({
+  target,
+  onSaved,
+  onDeleted,
+  onCancel,
+  onCopied,
+}: {
+  target: Target;
+  onSaved: (id: string) => void;
+  onDeleted: () => void;
+  onCancel: () => void;
+  onCopied: (what: string) => void;
+}) {
   const id = 'id' in target ? target.id : null;
   const [data, setData] = useState<ItemData | null>(() =>
     'kind' in target ? blankItem(target.kind) : null,
@@ -37,7 +35,6 @@ export function ItemForm({ target, onBack }: { target: Target; onBack: () => voi
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const title = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
     if (id === null) return;
@@ -50,26 +47,22 @@ export function ItemForm({ target, onBack }: { target: Target; onBack: () => voi
     };
   }, [id]);
 
-  // The control that led here is gone; move focus so screen readers announce the new screen.
-  // A new item starts in the Title field instead.
-  useEffect(() => {
-    if (data && id !== null) title.current?.focus();
-  }, [data === null]);
-
   function patch(change: Partial<ItemData>) {
     setData((d) => (d ? ({ ...d, ...change } as ItemData) : d));
   }
 
-  async function run(action: () => Promise<unknown>) {
+  async function run<T>(action: () => Promise<T>, then: (result: T) => void) {
     setError(null);
     setBusy(true);
+    let result: T;
     try {
-      await action();
-      onBack();
+      result = await action();
     } catch (e) {
       setError(String(e));
       setBusy(false);
+      return;
     }
+    then(result);
   }
 
   function submit(event: FormEvent) {
@@ -77,21 +70,17 @@ export function ItemForm({ target, onBack }: { target: Target; onBack: () => voi
     if (!data) return;
     // The Website field keeps an empty first slot while it is being edited; drop it on save.
     const clean = data.type === 'login' ? { ...data, urls: data.urls.filter(Boolean) } : data;
-    void run(() => invoke('save_item', { id, data: clean }));
+    void run(() => invoke<string>('save_item', { id, data: clean }), onSaved);
   }
 
   const heading = id ? 'Edit item' : data?.type === 'note' ? 'New note' : 'New login';
 
   return (
-    <Card className="w-full max-w-lg" role="region" aria-labelledby="item-title">
-      <CardHeader>
-        <CardTitle>
-          <h2 id="item-title" ref={title} tabIndex={-1} className="outline-none">
-            {heading}
-          </h2>
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
+    <section aria-labelledby="item-title" className="flex flex-col gap-6">
+      <h2 id="item-title" className="font-heading text-xl font-semibold">
+        {heading}
+      </h2>
+      <div>
         {!data ? (
           error ? null : <Spinner aria-label="Loading the item" />
         ) : (
@@ -104,7 +93,8 @@ export function ItemForm({ target, onBack }: { target: Target; onBack: () => voi
                   id="item-name"
                   value={data.title}
                   onValueChange={(title) => patch({ title })}
-                  autoFocus={!id}
+                  // Mounts only once the item has loaded, so this works for edits too.
+                  autoFocus
                   required
                 />
               </Field>
@@ -136,6 +126,7 @@ export function ItemForm({ target, onBack }: { target: Target; onBack: () => voi
                         icon={IconCopy}
                         disabled={!data.username}
                         copy={() => invoke('copy_text', { text: data.username })}
+                        onCopied={onCopied}
                         onError={setError}
                       />
                     </div>
@@ -153,7 +144,7 @@ export function ItemForm({ target, onBack }: { target: Target; onBack: () => voi
                       />
                       <Button
                         type="button"
-                        variant="outline"
+                        variant="ghost"
                         size="icon"
                         aria-label={reveal ? 'Hide password' : 'Show password'}
                         aria-pressed={reveal}
@@ -167,11 +158,12 @@ export function ItemForm({ target, onBack }: { target: Target; onBack: () => voi
                         icon={IconCopy}
                         disabled={!data.password}
                         copy={() => invoke('copy_text', { text: data.password })}
+                        onCopied={onCopied}
                         onError={setError}
                       />
                       <Button
                         type="button"
-                        variant="outline"
+                        variant="ghost"
                         size="icon"
                         aria-label="Generate a password"
                         aria-expanded={generating}
@@ -210,12 +202,8 @@ export function ItemForm({ target, onBack }: { target: Target; onBack: () => voi
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
-      </CardContent>
-      <CardFooter className="flex gap-2">
-        <Button type="button" variant="outline" onClick={onBack} disabled={busy}>
-          <IconArrowLeft data-icon="inline-start" aria-hidden />
-          Back
-        </Button>
+      </div>
+      <div className="flex gap-2">
         {id && data && (
           <Button
             type="button"
@@ -223,17 +211,22 @@ export function ItemForm({ target, onBack }: { target: Target; onBack: () => voi
             disabled={busy}
             onBlur={() => !busy && setConfirmDelete(false)}
             onClick={() =>
-              confirmDelete ? void run(() => invoke('delete_item', { id })) : setConfirmDelete(true)
+              confirmDelete
+                ? void run(() => invoke('delete_item', { id }), onDeleted)
+                : setConfirmDelete(true)
             }
           >
             {confirmDelete ? 'Confirm delete' : 'Delete'}
           </Button>
         )}
-        <Button type="submit" form="item-form" className="ml-auto" disabled={busy || !data}>
+        <Button type="button" variant="outline" className="ml-auto" onClick={onCancel} disabled={busy}>
+          Cancel
+        </Button>
+        <Button type="submit" form="item-form" disabled={busy || !data}>
           {busy && <Spinner data-icon="inline-start" aria-hidden />}
           Save
         </Button>
-      </CardFooter>
-    </Card>
+      </div>
+    </section>
   );
 }

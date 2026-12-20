@@ -7,11 +7,12 @@ type Props = {
   what: string;
   icon: Icon;
   copy: () => Promise<unknown>;
+  onCopied: (what: string) => void;
   onError: (message: string) => void;
   disabled?: boolean;
 };
 
-export function CopyButton({ label, what, icon: CopyIcon, copy, onError, disabled }: Props) {
+export function CopyButton({ label, what, icon: CopyIcon, copy, onCopied, onError, disabled }: Props) {
   // A count, not a flag, so a second copy restarts the check mark's timer.
   const [copies, setCopies] = useState(0);
   const [shown, setShown] = useState(false);
@@ -26,27 +27,25 @@ export function CopyButton({ label, what, icon: CopyIcon, copy, onError, disable
   // Returning the promise keeps the ui-sdk Button pending until the backend answers.
   function onClick() {
     return copy().then(
-      () => setCopies((n) => n + 1),
+      () => {
+        setCopies((n) => n + 1);
+        onCopied(what);
+      },
       (e: unknown) => onError(String(e)),
     );
   }
 
   return (
-    <>
-      <Button
-        type="button"
-        variant="outline"
-        size="icon"
-        aria-label={label}
-        title={label}
-        disabled={disabled}
-        onClick={onClick}
-      >
-        {shown ? <IconCheck aria-hidden /> : <CopyIcon aria-hidden />}
-      </Button>
-      <span role="status" className="sr-only">
-        {shown ? `${what} copied. The clipboard clears in 30 seconds.` : ''}
-      </span>
-    </>
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {shown ? <IconCheck aria-hidden /> : <CopyIcon aria-hidden />}
+    </Button>
   );
 }

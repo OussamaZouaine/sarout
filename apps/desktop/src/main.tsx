@@ -4,7 +4,6 @@ import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Spinner } from '@/components/ui/spinner';
-import { Logo } from './Logo';
 import { EmergencyKit } from './EmergencyKit';
 import { Gate } from './Gate';
 import { Onboarding } from './Onboarding';
@@ -99,18 +98,7 @@ function App() {
       break;
   }
 
-  if (screen.kind === 'unlocked') {
-    return (
-      <main className="flex min-h-svh flex-col items-center justify-center gap-6 bg-background p-6 text-foreground">
-        <h1 className="flex items-center gap-2 font-heading text-2xl font-semibold">
-          <Logo className="size-8" />
-          Sarout
-        </h1>
-        {body}
-      </main>
-    );
-  }
-  return <Gate>{body}</Gate>;
+  return screen.kind === 'unlocked' ? body : <Gate>{body}</Gate>;
 }
 
 const root = document.getElementById('root');
