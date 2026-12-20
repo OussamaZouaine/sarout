@@ -7,7 +7,7 @@ use sarout_core::{
     Error, ItemData, KdfParams, LockedVault, SecretKeyStore, UnlockedVault, check_master_password,
     create_account,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -113,6 +113,25 @@ pub fn summaries(vault: &UnlockedVault) -> Result<Vec<ItemSummary>, Error> {
         .collect();
     list.sort_by_cached_key(|s| s.title.to_lowercase());
     Ok(list)
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Field {
+    Username,
+    Password,
+}
+
+/// Read here, not in the UI, so the item list can copy a password it never holds.
+pub fn field(vault: &UnlockedVault, id: Uuid, field: Field) -> Result<Zeroizing<String>, String> {
+    let item = vault.get_item(id).map_err(|e| e.to_string())?;
+    let ItemData::Login(login) = &item.data else {
+        return Err("only a login has a username and password".into());
+    };
+    Ok(Zeroizing::new(match field {
+        Field::Username => login.username.clone(),
+        Field::Password => login.password.clone(),
+    }))
 }
 
 /// Adds the item to the first vault when `id` is `None`, else updates it. The UI never sets
@@ -330,6 +349,30 @@ mod tests {
         let as_note = ItemData::Note(sarout_core::Note::default());
         assert!(save(&mut vault, Some(id), as_note).is_err());
         assert_eq!(vault.get_item(id).unwrap().data.title(), "Zeta 2");
+    }
+
+    #[test]
+    fn field_reads_a_login_and_refuses_a_note() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.db");
+        let (mut vault, _) = create(&path, PASSWORD, &MemoryKeyStore::default(), FAST_KDF).unwrap();
+        let mut login = sarout_core::Login::default();
+        login.username = "ann".into();
+        login.password = "sentinel-pw".into();
+        let login = save(&mut vault, None, ItemData::Login(login)).unwrap();
+        let note = save(
+            &mut vault,
+            None,
+            ItemData::Note(sarout_core::Note::default()),
+        )
+        .unwrap();
+
+        assert_eq!(*field(&vault, login, Field::Username).unwrap(), "ann");
+        assert_eq!(
+            *field(&vault, login, Field::Password).unwrap(),
+            "sentinel-pw"
+        );
+        assert!(field(&vault, note, Field::Password).is_err());
     }
 
     #[test]

@@ -5,6 +5,7 @@ use serde::Serialize;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 
+use crate::clipboard::Clipboard;
 use crate::session::Session;
 
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
@@ -27,6 +28,7 @@ impl LockNotices {
 }
 
 pub fn lock(app: &AppHandle, reason: Reason) {
+    app.state::<Clipboard>().clear();
     // Only an actual lock is announced, so a locked or vault-less screen is never switched.
     if !app.state::<Session>().lock() {
         return;
