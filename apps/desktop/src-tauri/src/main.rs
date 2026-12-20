@@ -13,7 +13,7 @@ fn vault_exists() -> bool {
     default_vault_path().is_some_and(|p| p.exists())
 }
 
-/// Creates the vault and keeps it unlocked. Returns the emergency kit string, never the vault key.
+// Returns only the emergency kit string: the UI must never get the vault key or the KEK.
 // Async + spawn_blocking: a sync command runs on the main thread, and Argon2 would freeze the window.
 // Zeroizing wipes only this copy of the password: the WebView and the IPC/serde buffers keep theirs.
 #[tauri::command]
@@ -33,7 +33,6 @@ async fn create_vault(
     .map_err(|e| format!("creating the vault failed: {e}"))?
 }
 
-/// Unlocks the vault. Returns the emergency kit string while the kit is unconfirmed, else null.
 #[tauri::command]
 async fn unlock(
     app: AppHandle,

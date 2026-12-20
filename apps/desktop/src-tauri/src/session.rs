@@ -8,7 +8,7 @@ use sarout_core::{
 };
 use zeroize::Zeroizing;
 
-/// The unlocked vault, if any. Replacing it with `None` drops the vault, which zeroizes its keys.
+// Replacing the vault with `None` drops it, which zeroizes its keys.
 #[derive(Default)]
 pub struct Session(Mutex<Option<UnlockedVault>>);
 
@@ -32,7 +32,6 @@ fn kit_pending_marker(vault: &Path) -> PathBuf {
     vault.with_file_name("kit-pending")
 }
 
-/// Creates the vault and returns it with the emergency kit string.
 pub fn create(
     path: &Path,
     password: &str,
@@ -62,7 +61,6 @@ pub fn create(
     }
 }
 
-/// Unlocks the vault. Returns the emergency kit string too while the kit is still unconfirmed.
 pub fn unlock(
     path: &Path,
     password: &str,

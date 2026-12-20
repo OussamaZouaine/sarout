@@ -15,7 +15,6 @@ import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 
-/** `kit` is the emergency kit string when the kit was never confirmed, else null. */
 export function Unlock({ onUnlocked }: { onUnlocked: (kit: string | null) => void }) {
   const [password, setPassword] = useState('');
   const [unlocking, setUnlocking] = useState(false);
