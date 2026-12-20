@@ -18,12 +18,13 @@ applyTheme();
 darkQuery.addEventListener('change', applyTheme);
 
 // Mirrors `autolock::Reason`.
-type LockReason = 'idle' | 'session_locked' | 'suspend';
+type LockReason = 'idle' | 'session_locked' | 'suspend' | 'tray';
 
 const LOCK_NOTICES: Record<LockReason, string> = {
   idle: 'Locked after a period of inactivity.',
   session_locked: 'Locked because Windows was locked.',
   suspend: 'Locked because the computer went to sleep.',
+  tray: 'Locked from the tray.',
 };
 
 type Screen =

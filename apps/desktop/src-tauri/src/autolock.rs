@@ -16,6 +16,7 @@ pub enum Reason {
     Idle,
     SessionLocked,
     Suspend,
+    Tray,
 }
 
 #[derive(Default)]
@@ -38,6 +39,7 @@ pub fn lock(app: &AppHandle, reason: Reason) {
     // After the session lock, never before: a copy in progress holds that lock, so by now its
     // value is on the clipboard for this clear to remove.
     clipboard::clear_soon(app);
+    crate::tray::refresh(app);
     let notices = app.state::<LockNotices>();
     let channel = notices.0.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(channel) = channel.as_ref() {
