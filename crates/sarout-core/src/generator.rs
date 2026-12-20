@@ -2,6 +2,7 @@
 
 use std::sync::LazyLock;
 
+use serde::Deserialize;
 use zeroize::Zeroizing;
 
 use crate::error::{Error, Result};
@@ -29,7 +30,8 @@ static WORDS: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
         .collect()
 });
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum GeneratorOptions {
     Characters(CharacterOptions),
     Passphrase(PassphraseOptions),
@@ -41,7 +43,7 @@ impl Default for GeneratorOptions {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 pub struct CharacterOptions {
     pub length: usize,
     pub upper: bool,
@@ -64,7 +66,7 @@ impl Default for CharacterOptions {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 pub struct PassphraseOptions {
     pub words: usize,
     pub separator: char,
@@ -221,6 +223,27 @@ mod tests {
     use sha2::{Digest, Sha256};
 
     use super::*;
+
+    #[test]
+    fn options_parse_from_the_desktop_json() {
+        let chars: GeneratorOptions = serde_json::from_str(
+            r#"{"kind":"characters","length":12,"upper":true,"lower":false,"digits":true,"symbols":false,"exclude_lookalikes":true}"#,
+        )
+        .unwrap();
+        assert!(matches!(chars, GeneratorOptions::Characters(c) if c.length == 12 && !c.lower));
+        let words: GeneratorOptions = serde_json::from_str(
+            r#"{"kind":"passphrase","words":4,"separator":" ","capitalize":true}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            words,
+            GeneratorOptions::Passphrase(PassphraseOptions {
+                words: 4,
+                separator: ' ',
+                capitalize: true
+            })
+        );
+    }
 
     // Wilson–Hilferty approximation of the chi-square quantile at z = 4.75 (p ≈ 1e-6), so a
     // correct generator fails this test about once in a million runs.
