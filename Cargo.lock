@@ -2752,6 +2752,7 @@ dependencies = [
  "sarout-core",
  "tauri",
  "tauri-build",
+ "tempfile",
  "zeroize",
 ]
 
