@@ -17,6 +17,17 @@ tauri = { version = "2", features = [] }
 uuid = "1.29.3"
 zeroize = { version = "1.9.2", features = ["serde"] }
 
+[target."cfg(windows)".dependencies]
+windows = { version = "0.101.0", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_SystemInformation",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
 [dev-dependencies]
 serde_json = "1.0.157"
 tempfile = "3.27.0"

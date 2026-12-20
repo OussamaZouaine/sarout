@@ -1,11 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod autolock;
 mod session;
 
+use autolock::LockNotices;
 use sarout_core::{
     DpapiKeyStore, GeneratorOptions, ItemData, KdfParams, default_vault_path, generate,
 };
 use session::Session;
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, RunEvent, State};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -56,6 +59,12 @@ async fn unlock(
 #[tauri::command]
 fn lock(session: State<'_, Session>) {
     session.set(None);
+}
+
+// Called on every page load: an auto-lock (idle, Windows lock, sleep) tells the UI through this channel.
+#[tauri::command]
+fn watch_lock(notices: State<'_, LockNotices>, on_locked: Channel<autolock::Reason>) {
+    notices.set(on_locked);
 }
 
 #[tauri::command]
@@ -111,11 +120,17 @@ fn generate_password(options: GeneratorOptions) -> Result<Zeroizing<String>, Str
 fn main() {
     tauri::Builder::default()
         .manage(Session::default())
+        .manage(LockNotices::default())
+        .setup(|app| {
+            autolock::start(app.handle().clone());
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             vault_exists,
             create_vault,
             unlock,
             lock,
+            watch_lock,
             confirm_kit_saved,
             list_items,
             get_item,
