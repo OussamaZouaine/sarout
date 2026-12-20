@@ -1,0 +1,46 @@
+// Mirrors `ItemData` and `ItemSummary` from the Rust side. Unknown fields written by a newer
+// version are kept on the loaded object and sent back unchanged when saving.
+export type Login = {
+  type: 'login';
+  title: string;
+  urls: string[];
+  username: string;
+  password: string;
+  totp: string | null;
+  notes: string;
+  password_history: { password: string; changed_at: number }[];
+  created_at: number;
+};
+
+export type Note = {
+  type: 'note';
+  title: string;
+  notes: string;
+  created_at: number;
+};
+
+export type ItemData = Login | Note;
+
+export type ItemSummary = {
+  id: string;
+  kind: 'login' | 'note';
+  title: string;
+  subtitle: string;
+};
+
+// The backend stamps `created_at` on add.
+export function blankItem(kind: ItemData['type']): ItemData {
+  return kind === 'login'
+    ? {
+        type: 'login',
+        title: '',
+        urls: [],
+        username: '',
+        password: '',
+        totp: null,
+        notes: '',
+        password_history: [],
+        created_at: 0,
+      }
+    : { type: 'note', title: '', notes: '', created_at: 0 };
+}
