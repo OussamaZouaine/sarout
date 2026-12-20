@@ -25,10 +25,20 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const kitTitle = useRef<HTMLDivElement>(null);
+  const passwordInput = useRef<HTMLInputElement>(null);
+  const confirmInput = useRef<HTMLInputElement>(null);
+  const refocusPassword = useRef(false);
 
   // The focused submit button disappears with the form; move focus so screen readers announce the kit.
+  // Disabling the fields while creating drops focus to <body>, so a failed attempt puts it back on
+  // the password once the fields are enabled again.
   useEffect(() => {
     if (step.kind === 'kit') kitTitle.current?.focus();
+    if (step.kind === 'form' && refocusPassword.current) {
+      refocusPassword.current = false;
+      passwordInput.current?.focus();
+      passwordInput.current?.select();
+    }
   }, [step.kind]);
 
   async function submit(event: FormEvent) {
@@ -36,6 +46,8 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     // The length rule lives in sarout-core and fails before the KDF runs, so it isn't repeated here.
     if (password !== confirm) {
       setError("The passwords don't match.");
+      confirmInput.current?.focus();
+      confirmInput.current?.select();
       return;
     }
     setError(null);
@@ -47,6 +59,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
       setStep({ kind: 'kit', kit });
     } catch (e) {
       setError(String(e));
+      refocusPassword.current = true;
       setStep({ kind: 'form' });
     }
   }
@@ -117,8 +130,10 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
             <Field data-invalid={error ? true : undefined}>
               <FieldLabel htmlFor="password">Master password</FieldLabel>
               <Input
+                ref={passwordInput}
                 id="password"
                 type="password"
+                autoFocus
                 autoComplete="new-password"
                 value={password}
                 onValueChange={setPassword}
@@ -130,6 +145,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
             <Field data-invalid={error ? true : undefined}>
               <FieldLabel htmlFor="confirm">Repeat master password</FieldLabel>
               <Input
+                ref={confirmInput}
                 id="confirm"
                 type="password"
                 autoComplete="new-password"
