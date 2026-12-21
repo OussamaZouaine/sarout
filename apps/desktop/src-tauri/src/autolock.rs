@@ -2,11 +2,11 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use serde::Serialize;
-use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager};
 
 use crate::clipboard;
 use crate::session::Session;
+use crate::window;
 
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
@@ -20,20 +20,25 @@ pub enum Reason {
     Closed,
 }
 
+/// Why the last lock happened (`None`: the user asked from the window), for the new window to show.
 #[derive(Default)]
-pub struct LockNotices(Mutex<Option<Channel<Reason>>>);
+pub struct LastLock(Mutex<Option<Reason>>);
 
-impl LockNotices {
-    pub fn set(&self, channel: Channel<Reason>) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(channel);
+impl LastLock {
+    pub fn get(&self) -> Option<Reason> {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn set(&self, reason: Option<Reason>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = reason;
     }
 }
 
-pub fn lock(app: &AppHandle, reason: Reason) {
+pub fn lock(app: &AppHandle, reason: impl Into<Option<Reason>>) {
     let locked = app.state::<Session>().lock();
     // The idle poller calls this every few seconds once the limit passes; an already locked
     // vault has nothing to clear (the lock that locked it cleared or is retrying), and a locked
-    // or vault-less screen is never switched.
+    // or vault-less window is never restarted.
     if !locked {
         return;
     }
@@ -41,12 +46,9 @@ pub fn lock(app: &AppHandle, reason: Reason) {
     // value is on the clipboard for this clear to remove.
     clipboard::clear_soon(app);
     crate::tray::refresh(app);
-    let notices = app.state::<LockNotices>();
-    let channel = notices.0.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(channel) = channel.as_ref() {
-        // The vault is locked either way; a closed page just misses the notice.
-        let _ = channel.send(reason);
-    }
+    // Before the restart: the new page reads it as soon as it loads.
+    app.state::<LastLock>().set(reason.into());
+    window::restart(app);
 }
 
 /// Milliseconds since the last input, from two `GetTickCount` readings. The counter wraps every

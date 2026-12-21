@@ -4,6 +4,7 @@ use tauri::{AppHandle, Manager, Wry};
 
 use crate::autolock::{self, Reason};
 use crate::session::Session;
+use crate::window;
 
 pub struct Tray {
     icon: TrayIcon,
@@ -32,7 +33,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
-            "open" => show(app),
+            "open" => window::show(app),
             "lock" => lock_in_background(app, Reason::Tray),
             // Exit runs RunEvent::Exit, which locks the vault and clears our clipboard copy.
             "quit" => app.exit(0),
@@ -45,7 +46,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
                 ..
             } = event
             {
-                show(tray.app_handle());
+                window::show(tray.app_handle());
             }
         });
     // No icon means no way back to a hidden window, so that counts as no tray at all.
@@ -83,12 +84,4 @@ pub fn refresh(app: &AppHandle) {
 pub fn lock_in_background(app: &AppHandle, reason: Reason) {
     let app = app.clone();
     std::thread::spawn(move || autolock::lock(&app, reason));
-}
-
-pub fn show(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
-    }
 }
