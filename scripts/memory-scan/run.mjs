@@ -61,6 +61,9 @@ try {
         );
       }
     }
+    // A scan that skipped a process would read as a clean one.
+    if (processes.some((p) => p.error)) throw new Error('a process could not be scanned');
+    return total;
   };
 
   await page.waitFor('#password');
@@ -80,7 +83,8 @@ try {
 
   await page.click('button[aria-label="Show password"]');
   await sleep(1000);
-  scan('unlocked, password shown (control: must find the item password)');
+  const control = scan('unlocked, password shown (control: must find the item password)');
+  if (!control['item/utf-8']) throw new Error('control failed: the scan finds nothing at all');
 
   await page.click('button[title="Lock (Ctrl+L)"]');
   // Locking destroys that window; connect to its replacement.
