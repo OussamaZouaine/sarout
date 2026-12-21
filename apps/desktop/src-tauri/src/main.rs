@@ -4,6 +4,8 @@ mod autolock;
 mod clipboard;
 mod session;
 mod tray;
+#[allow(unsafe_code)]
+mod wipe;
 
 use autolock::LockNotices;
 use clipboard::Clipboard;
