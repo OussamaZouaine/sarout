@@ -9,7 +9,7 @@ apps/desktop/src-tauri/gen/
 # Vaults and secrets: never commit real data (see docs/PLAN.md, security rule 10)
 *.db
 *.db-*
-secret.key
+secret.key*
 *.sarout
 .env*
 
