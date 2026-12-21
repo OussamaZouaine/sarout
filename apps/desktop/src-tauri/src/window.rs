@@ -2,8 +2,13 @@
 //! the renderer process is the only way to drop the secrets the UI was shown.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, WebviewWindowBuilder,
+};
+
+use crate::tray::Tray;
 
 const LABEL: &str = "main";
 
@@ -15,8 +20,12 @@ struct Looks {
     visible: bool,
     minimized: bool,
     maximized: bool,
-    // Not read from a minimized or maximized window, whose geometry isn't the one to restore.
-    geometry: Option<(PhysicalPosition<i32>, PhysicalSize<u32>)>,
+    // An automatic lock must not pull the window over whatever the user is doing.
+    focused: bool,
+    // A minimized window reports neither. A maximized one keeps its position, so it goes back to
+    // its monitor, but not its size.
+    position: Option<PhysicalPosition<i32>>,
+    size: Option<PhysicalSize<u32>>,
 }
 
 impl Restart {
@@ -37,8 +46,17 @@ pub fn restart(app: &AppHandle) {
         visible: window.is_visible().unwrap_or(true),
         minimized,
         maximized,
-        geometry: (!minimized && !maximized)
-            .then(|| Some((window.outer_position().ok()?, window.inner_size().ok()?)))
+        focused: window.is_focused().unwrap_or(false),
+        // The offset keeps the restored title bar clear of the monitor's corner.
+        position: (!minimized)
+            .then(|| window.outer_position().ok())
+            .flatten()
+            .map(|p| {
+                let inset = if maximized { 64 } else { 0 };
+                PhysicalPosition::new(p.x + inset, p.y + inset)
+            }),
+        size: (!minimized && !maximized)
+            .then(|| window.inner_size().ok())
             .flatten(),
     };
     {
@@ -74,6 +92,7 @@ pub fn show(app: &AppHandle) {
     if let Some(looks) = app.state::<Restart>().pending().as_mut() {
         looks.visible = true;
         looks.minimized = false;
+        looks.focused = true;
         return;
     }
     match app.get_webview_window(LABEL) {
@@ -88,37 +107,55 @@ pub fn show(app: &AppHandle) {
                 visible: true,
                 minimized: false,
                 maximized: false,
-                geometry: None,
+                focused: true,
+                position: None,
+                size: None,
             });
             reopen(app);
         }
     }
 }
 
-fn create(app: &AppHandle) {
-    let built = app
+fn build(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    let config = app
         .config()
         .app
         .windows
         .first()
-        .ok_or(tauri::Error::WindowNotFound)
-        // Hidden until it has the old window's place, so it doesn't jump.
-        .and_then(|config| {
-            WebviewWindowBuilder::from_config(app, config)?
-                .visible(false)
-                .build()
-        });
+        .ok_or(tauri::Error::WindowNotFound)?;
+    // Hidden until it has the old window's place, so it doesn't jump.
+    WebviewWindowBuilder::from_config(app, config)?
+        .visible(false)
+        .build()
+}
+
+fn create(app: &AppHandle) {
+    let foreground = foreground::current();
+    let mut built = build(app);
+    // WebView2 can fail for a moment (suspending, low memory). The restart stays pending meanwhile.
+    for _ in 0..3 {
+        let Err(e) = &built else { break };
+        eprintln!("could not reopen the window, retrying: {e}");
+        std::thread::sleep(Duration::from_secs(1));
+        built = build(app);
+    }
     let looks = app.state::<Restart>().pending().take();
     let (window, looks) = match (built, looks) {
         (Ok(window), Some(looks)) => (window, looks),
         (Err(e), _) => {
             eprintln!("could not reopen the window: {e}");
+            // With a tray, Open tries again. Without one nothing could bring the window back.
+            if app.try_state::<Tray>().is_none() {
+                app.exit(1);
+            }
             return;
         }
         (Ok(_), None) => return,
     };
-    if let Some((position, size)) = looks.geometry {
+    if let Some(position) = looks.position {
         let _ = window.set_position(position);
+    }
+    if let Some(size) = looks.size {
         let _ = window.set_size(size);
     }
     if looks.maximized {
@@ -128,8 +165,35 @@ fn create(app: &AppHandle) {
         let _ = window.show();
         if looks.minimized {
             let _ = window.minimize();
-        } else {
+        } else if looks.focused {
             let _ = window.set_focus();
         }
     }
+    // Showing a window activates it, so hand the keyboard back.
+    if !looks.focused {
+        foreground::restore(foreground);
+    }
+}
+
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod foreground {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
+
+    pub fn current() -> HWND {
+        // SAFETY: no arguments, no preconditions.
+        unsafe { GetForegroundWindow() }
+    }
+
+    pub fn restore(window: HWND) {
+        // SAFETY: a stale or null handle makes the call fail, nothing more.
+        let _ = unsafe { SetForegroundWindow(window) };
+    }
+}
+
+#[cfg(not(windows))]
+mod foreground {
+    pub fn current() {}
+    pub fn restore((): ()) {}
 }

@@ -27,7 +27,7 @@ fn vault_exists() -> bool {
 
 // Returns only the emergency kit string: the UI must never get the vault key or the KEK.
 // Async + spawn_blocking: a sync command runs on the main thread, and Argon2 would freeze the window.
-// Zeroizing wipes only this copy of the password: the WebView and the IPC/serde buffers keep theirs.
+// Zeroizing and `wipe` cover Rust's copies of the password; WebView2's own buffers keep theirs.
 #[tauri::command]
 async fn create_vault(
     app: AppHandle,
