@@ -78,7 +78,10 @@ export function Recover({ notice, onUnlocked }: { notice?: string; onUnlocked: (
               autoCapitalize="characters"
               spellCheck={false}
               value={secretKey}
-              onValueChange={setSecretKey}
+              onValueChange={(value) => {
+                if (!secretKey && value) void invoke('secret_key_typed');
+                setSecretKey(value);
+              }}
               disabled={busy}
               aria-describedby={describedBy}
               required
