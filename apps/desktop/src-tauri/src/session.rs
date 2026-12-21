@@ -4,8 +4,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use sarout_core::{
-    Error, ItemData, KdfParams, LockedVault, SecretKeyStore, UnlockedVault, check_master_password,
-    create_account,
+    Error, ItemData, KdfParams, LockedVault, SecretKey, SecretKeyStore, UnlockedVault,
+    check_master_password, create_account,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -231,6 +231,37 @@ pub fn unlock(
     Ok((vault, kit))
 }
 
+/// True when this Windows account has no usable stored key, so only the emergency kit opens the vault.
+pub fn needs_secret_key(key_store: &dyn SecretKeyStore) -> bool {
+    matches!(key_store.load(), Ok(None) | Err(Error::UnreadableSecretKey))
+}
+
+/// Unlocks with the key typed from the emergency kit and stores it. Nothing on disk changes for
+/// the key unless the unlock succeeds.
+pub fn recover(
+    path: &Path,
+    password: &str,
+    kit: &str,
+    key_store: &dyn SecretKeyStore,
+    kdf: KdfParams,
+) -> Result<UnlockedVault, Error> {
+    let unreadable = match key_store.load() {
+        Ok(None) => false,
+        Err(Error::UnreadableSecretKey) => true,
+        Ok(Some(_)) => return Err(Error::KeyStore("a Secret Key is already stored".into())),
+        Err(e) => return Err(e),
+    };
+    let secret_key = SecretKey::parse(kit)?;
+    let vault = LockedVault::open(path)?.unlock(password, &secret_key, &kdf)?;
+    if unreadable {
+        key_store.set_aside_unreadable()?;
+    }
+    key_store.save(&secret_key)?;
+    // Typing the key shows the kit is saved. Best effort: a leftover marker only shows the kit again.
+    let _ = confirm_kit_saved(path);
+    Ok(vault)
+}
+
 pub fn confirm_kit_saved(path: &Path) -> io::Result<()> {
     match std::fs::remove_file(kit_pending_marker(path)) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
@@ -409,6 +440,79 @@ mod tests {
         // A failed unlock (opening dropped unfinished) leaves nothing behind either.
         drop(session.begin_open());
         assert!(!session.lock());
+    }
+
+    #[test]
+    fn recover_stores_the_key_only_after_a_successful_unlock() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.db");
+        let (_, kit) = create(&path, PASSWORD, &MemoryKeyStore::default(), FAST_KDF).unwrap();
+        let keys = MemoryKeyStore::default();
+        assert!(needs_secret_key(&keys));
+
+        let other = SecretKey::generate().unwrap().to_kit_string();
+        let cases = [
+            (PASSWORD, "SR1-NOPE", Error::InvalidSecretKey),
+            (PASSWORD, other.as_str(), Error::WrongSecretKey),
+            ("wrong horse battery", kit.as_str(), Error::WrongCredentials),
+        ];
+        for (password, typed, expected) in cases {
+            let err = recover(&path, password, typed, &keys, FAST_KDF).unwrap_err();
+            assert_eq!(err.to_string(), expected.to_string());
+            assert!(keys.load().unwrap().is_none());
+            assert!(kit_pending_marker(&path).exists());
+        }
+
+        recover(&path, PASSWORD, &kit.to_lowercase(), &keys, FAST_KDF).unwrap();
+
+        assert!(!needs_secret_key(&keys));
+        assert!(!kit_pending_marker(&path).exists());
+        let (_, shown) = unlock(&path, PASSWORD, &keys, FAST_KDF).unwrap();
+        assert!(shown.is_none());
+        assert!(matches!(
+            recover(&path, PASSWORD, &kit, &keys, FAST_KDF),
+            Err(Error::KeyStore(_))
+        ));
+    }
+
+    /// Holds a key file this account can't read until it is set aside.
+    #[derive(Default)]
+    struct UnreadableKeyStore {
+        moved: std::cell::Cell<bool>,
+        keys: MemoryKeyStore,
+    }
+
+    impl SecretKeyStore for UnreadableKeyStore {
+        fn load(&self) -> Result<Option<SecretKey>, Error> {
+            if self.moved.get() {
+                self.keys.load()
+            } else {
+                Err(Error::UnreadableSecretKey)
+            }
+        }
+        fn save(&self, key: &SecretKey) -> Result<(), Error> {
+            assert!(self.moved.get(), "saved over the unreadable key");
+            self.keys.save(key)
+        }
+        fn set_aside_unreadable(&self) -> Result<(), Error> {
+            self.moved.set(true);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn recover_moves_an_unreadable_key_only_after_a_successful_unlock() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.db");
+        let (_, kit) = create(&path, PASSWORD, &MemoryKeyStore::default(), FAST_KDF).unwrap();
+        let keys = UnreadableKeyStore::default();
+        assert!(needs_secret_key(&keys));
+
+        assert!(recover(&path, "wrong horse battery", &kit, &keys, FAST_KDF).is_err());
+        assert!(!keys.moved.get());
+
+        recover(&path, PASSWORD, &kit, &keys, FAST_KDF).unwrap();
+        assert!(!needs_secret_key(&keys));
     }
 
     #[test]

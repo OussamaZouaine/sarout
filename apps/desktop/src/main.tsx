@@ -7,6 +7,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { EmergencyKit } from './EmergencyKit';
 import { Gate } from './Gate';
 import { Onboarding } from './Onboarding';
+import { Recover } from './Recover';
 import { Unlock } from './Unlock';
 import { Vault } from './Vault';
 import './index.css';
@@ -33,6 +34,7 @@ type Screen =
   | { kind: 'error'; message: string }
   | { kind: 'onboarding' }
   | { kind: 'locked'; reason?: LockReason }
+  | { kind: 'recover'; reason?: LockReason }
   | { kind: 'kit'; kit: string }
   | { kind: 'unlocked' };
 
@@ -46,7 +48,8 @@ function App() {
       .then(async () => {
         if (!(await invoke<boolean>('vault_exists'))) return setScreen({ kind: 'onboarding' });
         const reason = await invoke<LockReason | null>('lock_reason');
-        setScreen({ kind: 'locked', reason: reason ?? undefined });
+        const kind = (await invoke<boolean>('needs_secret_key')) ? 'recover' : 'locked';
+        setScreen({ kind, reason: reason ?? undefined });
       })
       .catch((e: unknown) => setScreen({ kind: 'error', message: String(e) }));
   }, []);
@@ -76,6 +79,11 @@ function App() {
           notice={screen.reason && LOCK_NOTICES[screen.reason]}
           onUnlocked={(kit) => setScreen(kit ? { kind: 'kit', kit } : { kind: 'unlocked' })}
         />
+      );
+      break;
+    case 'recover':
+      body = (
+        <Recover notice={screen.reason && LOCK_NOTICES[screen.reason]} onUnlocked={unlocked} />
       );
       break;
     case 'kit':
