@@ -15,9 +15,13 @@ Sarout (ساروت, "key" in Moroccan Darija) is a local-first password manager 
 **Sarout does not protect against:**
 - malware running as the same Windows user while the vault is unlocked
 
+## Install
+
+Preview installers are on the [Releases](https://github.com/OussamaZouaine/sarout/releases) page. They are not code-signed, so Windows SmartScreen warns before running them; compare the file with `SHA256SUMS.txt` first (`Get-FileHash <file>` in PowerShell).
+
 ## Building
 
-So far Sarout has its core library and a development CLI; the desktop app and the extension come next. The build plan is in [docs/PLAN.md](docs/PLAN.md).
+So far Sarout has its core library, a development CLI and the desktop app; browser autofill comes next. The build plan is in [docs/PLAN.md](docs/PLAN.md).
 
 Requirements (Windows):
 - Rust stable, with the MSVC toolchain
@@ -30,6 +34,7 @@ cargo test --workspace
 pnpm install
 pnpm --filter sarout-extension build          # Chrome
 pnpm --filter sarout-extension build:firefox  # Firefox
+pnpm --filter sarout-desktop tauri build      # Windows installer, in target/release/bundle/nsis
 ```
 
 ### Development CLI
@@ -52,6 +57,8 @@ Scripts pass secrets with `--password-stdin`: one per line, in the order they're
 See [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
 
 ## Maintainer notes
+
+To release: set `version` in `Cargo.toml`, merge, then push a `v<version>` tag on `main`. The Release workflow builds the installer and drafts a pre-release; publish it after checking it.
 
 GitHub settings, set by hand:
 - Secret scanning with push protection
