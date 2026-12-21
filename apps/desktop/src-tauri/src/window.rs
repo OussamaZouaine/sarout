@@ -46,7 +46,8 @@ pub fn restart(app: &AppHandle) {
         visible: window.is_visible().unwrap_or(true),
         minimized,
         maximized,
-        focused: window.is_focused().unwrap_or(false),
+        // Not `is_focused()`: it is false while the WebView has the keyboard.
+        focused: foreground::is(&window),
         // The offset keeps the restored title bar clear of the monitor's corner.
         position: (!minimized)
             .then(|| window.outer_position().ok())
@@ -186,6 +187,10 @@ mod foreground {
         unsafe { GetForegroundWindow() }
     }
 
+    pub fn is(window: &tauri::WebviewWindow) -> bool {
+        window.hwnd().is_ok_and(|h| h.0 == current().0)
+    }
+
     pub fn restore(window: HWND) {
         // SAFETY: a stale or null handle makes the call fail, nothing more.
         let _ = unsafe { SetForegroundWindow(window) };
@@ -195,5 +200,8 @@ mod foreground {
 #[cfg(not(windows))]
 mod foreground {
     pub fn current() {}
+    pub fn is(window: &tauri::WebviewWindow) -> bool {
+        window.is_focused().unwrap_or(false)
+    }
     pub fn restore((): ()) {}
 }
