@@ -4,17 +4,17 @@ mod autolock;
 mod clipboard;
 mod session;
 mod tray;
+mod window;
 #[allow(unsafe_code)]
 mod wipe;
 
-use autolock::LockNotices;
+use autolock::LastLock;
 use clipboard::Clipboard;
 use sarout_core::{
     DpapiKeyStore, GeneratorOptions, ItemData, KdfParams, UnlockedVault, default_vault_path,
     generate,
 };
 use session::Session;
-use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -71,18 +71,14 @@ async fn unlock(
 #[tauri::command]
 async fn lock(app: AppHandle) -> Result<(), String> {
     // spawn_blocking: it waits for a copy in progress, and clearing may retry a busy clipboard.
-    tauri::async_runtime::spawn_blocking(move || {
-        app.state::<Session>().lock();
-        clipboard::clear_soon(&app);
-        tray::refresh(&app);
-    })
-    .await
-    .map_err(|e| format!("locking failed: {e}"))
+    tauri::async_runtime::spawn_blocking(move || autolock::lock(&app, None))
+        .await
+        .map_err(|e| format!("locking failed: {e}"))
 }
 
 #[tauri::command]
-fn watch_lock(notices: State<'_, LockNotices>, on_locked: Channel<autolock::Reason>) {
-    notices.set(on_locked);
+fn lock_reason(last: State<'_, LastLock>) -> Option<autolock::Reason> {
+    last.get()
 }
 
 #[tauri::command]
@@ -169,10 +165,11 @@ fn main() {
         // Must be the first plugin. A second launch would open a second session next to the one
         // hidden in the tray; it shows that one instead.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            tray::show(app)
+            window::show(app)
         }))
         .manage(Session::default())
-        .manage(LockNotices::default())
+        .manage(LastLock::default())
+        .manage(window::Restart::default())
         .manage(Clipboard::default())
         .setup(|app| {
             autolock::start(app.handle().clone());
@@ -185,13 +182,17 @@ fn main() {
         // With a tray, closing hides the window and locks: the app keeps running for the browser
         // extension, but a closed window must not leave the vault open. Quit is in the tray menu.
         .on_window_event(|window, event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                let app = window.app_handle();
-                if app.try_state::<tray::Tray>().is_some() {
+            let app = window.app_handle();
+            match event {
+                WindowEvent::CloseRequested { api, .. }
+                    if app.try_state::<tray::Tray>().is_some() =>
+                {
                     api.prevent_close();
                     let _ = window.hide();
                     tray::lock_in_background(app, autolock::Reason::Closed);
                 }
+                WindowEvent::Destroyed => window::reopen(app),
+                _ => {}
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -199,7 +200,7 @@ fn main() {
             create_vault,
             unlock,
             lock,
-            watch_lock,
+            lock_reason,
             confirm_kit_saved,
             list_items,
             get_item,
@@ -211,12 +212,17 @@ fn main() {
         ])
         .build(tauri::generate_context!())
         .expect("failed to build the Sarout desktop app")
-        .run(|app, event| {
+        .run(|app, event| match event {
+            // Restarting the window leaves none for a moment. `code` is set by Quit, which exits.
+            RunEvent::ExitRequested {
+                code: None, api, ..
+            } if window::is_restarting(app) => api.prevent_exit(),
             // The event loop ends the process without dropping managed state, so the vault keys
             // would never be zeroized: lock explicitly on the way out.
-            if let RunEvent::Exit = event {
+            RunEvent::Exit => {
                 app.state::<Session>().lock();
                 clipboard::clear_before_exit(app);
             }
+            _ => {}
         });
 }

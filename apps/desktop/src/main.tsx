@@ -1,6 +1,6 @@
 import { IconAlertTriangle } from '@tabler/icons-react';
-import { Channel, invoke } from '@tauri-apps/api/core';
-import { StrictMode, useEffect, useRef, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Spinner } from '@/components/ui/spinner';
@@ -38,29 +38,20 @@ type Screen =
 
 function App() {
   const [screen, setScreen] = useState<Screen>({ kind: 'loading' });
-  const locks = useRef(0);
 
   useEffect(() => {
-    // The backend locks on its own (idle, Windows lock, sleep) and reports it here, so the UI drops
-    // whatever item it shows.
-    const onLocked = new Channel<LockReason>();
-    onLocked.onmessage = (reason) => {
-      locks.current += 1;
-      setScreen({ kind: 'locked', reason });
-    };
-    // A page reload (F5) restarts the UI on a locked screen while the backend may still hold the
-    // unlocked vault, so lock first to make the two agree.
+    // Every lock destroys this window and opens a new one, which starts here. A page reload (F5)
+    // does too while the backend may still hold the unlocked vault, so lock first.
     invoke('lock')
-      .then(() => invoke('watch_lock', { onLocked }))
-      .then(() => invoke<boolean>('vault_exists'))
-      .then((exists) => setScreen({ kind: exists ? 'locked' : 'onboarding' }))
+      .then(async () => {
+        if (!(await invoke<boolean>('vault_exists'))) return setScreen({ kind: 'onboarding' });
+        const reason = await invoke<LockReason | null>('lock_reason');
+        setScreen({ kind: 'locked', reason: reason ?? undefined });
+      })
       .catch((e: unknown) => setScreen({ kind: 'error', message: String(e) }));
   }, []);
 
   const unlocked = () => setScreen({ kind: 'unlocked' });
-  // The unlock reply and a lock notice travel separately, so a reply can arrive after the notice of
-  // a lock that came later; it must not open the vault screen over a locked backend.
-  const seenLocks = locks.current;
   let body;
   switch (screen.kind) {
     case 'error':
@@ -82,13 +73,8 @@ function App() {
     case 'locked':
       body = (
         <Unlock
-          // A lock during the key-turn delay drops the reply below; a fresh Unlock re-enables the form.
-          key={seenLocks}
           notice={screen.reason && LOCK_NOTICES[screen.reason]}
-          onUnlocked={(kit) => {
-            if (seenLocks !== locks.current) return;
-            setScreen(kit ? { kind: 'kit', kit } : { kind: 'unlocked' });
-          }}
+          onUnlocked={(kit) => setScreen(kit ? { kind: 'kit', kit } : { kind: 'unlocked' })}
         />
       );
       break;

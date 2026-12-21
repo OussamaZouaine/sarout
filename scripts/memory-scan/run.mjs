@@ -83,8 +83,9 @@ try {
   scan('unlocked, password shown (control: must find the item password)');
 
   await page.click('button[title="Lock (Ctrl+L)"]');
-  await page.waitFor('#password');
+  // Locking destroys that window; connect to its replacement.
   await sleep(5000);
+  await (await connect()).waitFor('#password');
   scan('locked, 5 s after Lock');
 
   await sleep(60_000);
