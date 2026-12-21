@@ -1,0 +1,8 @@
+Sarout is MIT licensed (see LICENSE). It includes third-party work under other terms.
+
+EFF large wordlist, by the Electronic Frontier Foundation (https://www.eff.org/dice),
+licensed under CC BY 3.0 US (https://creativecommons.org/licenses/by/3.0/us/).
+
+These crates are licensed under MPL-2.0 (https://www.mozilla.org/MPL/2.0/) and are used
+unmodified. Their source is available on https://crates.io:
+cssparser, cssparser-macros, dtoa-short, option-ext, selectors.
