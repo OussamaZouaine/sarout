@@ -35,11 +35,16 @@ impl LastLock {
 }
 
 pub fn lock(app: &AppHandle, reason: impl Into<Option<Reason>>) {
-    let locked = app.state::<Session>().lock();
+    let reason = reason.into();
+    let session = app.state::<Session>();
+    let was_unlocked = session.is_unlocked();
+    let locked = session.lock();
     // The idle poller calls this every few seconds once the limit passes; an already locked
     // vault has nothing to clear (the lock that locked it cleared or is retrying), and a locked
     // or vault-less window is never restarted.
-    if !locked {
+    // A lock from the window with no vault open is a fresh page saying hello while an older
+    // unlock is still running: voiding that unlock is enough, and the reason it shows must stay.
+    if !locked || (reason.is_none() && !was_unlocked) {
         return;
     }
     // After the session lock, never before: a copy in progress holds that lock, so by now its
@@ -47,7 +52,7 @@ pub fn lock(app: &AppHandle, reason: impl Into<Option<Reason>>) {
     clipboard::clear_soon(app);
     crate::tray::refresh(app);
     // Before the restart: the new page reads it as soon as it loads.
-    app.state::<LastLock>().set(reason.into());
+    app.state::<LastLock>().set(reason);
     window::restart(app);
 }
 
