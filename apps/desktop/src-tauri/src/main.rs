@@ -69,6 +69,38 @@ async fn unlock(
 }
 
 #[tauri::command]
+fn needs_secret_key() -> bool {
+    DpapiKeyStore::default_location().is_ok_and(|keys| session::needs_secret_key(&keys))
+}
+
+#[tauri::command]
+async fn recover(
+    app: AppHandle,
+    password: Zeroizing<String>,
+    secret_key: Zeroizing<String>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = app.state::<Session>();
+        let opening = session.begin_open();
+        let path = default_vault_path().ok_or("APPDATA is not set")?;
+        let key_store = DpapiKeyStore::default_location().map_err(|e| e.to_string())?;
+        let vault = session::recover(
+            &path,
+            &password,
+            &secret_key,
+            &key_store,
+            KdfParams::DEFAULT,
+        )
+        .map_err(|e| e.to_string())?;
+        opening.finish(vault)?;
+        tray::refresh(&app);
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("unlocking the vault failed: {e}"))?
+}
+
+#[tauri::command]
 async fn lock(app: AppHandle) -> Result<(), String> {
     // spawn_blocking: it waits for a copy in progress, and clearing may retry a busy clipboard.
     tauri::async_runtime::spawn_blocking(move || autolock::lock(&app, None))
@@ -199,6 +231,8 @@ fn main() {
             vault_exists,
             create_vault,
             unlock,
+            needs_secret_key,
+            recover,
             lock,
             lock_reason,
             confirm_kit_saved,
