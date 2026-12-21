@@ -7,6 +7,11 @@ pub trait SecretKeyStore {
     fn load(&self) -> Result<Option<SecretKey>>;
     /// Fails if a key is already stored: overwriting it would lock the user out of their vault.
     fn save(&self, key: &SecretKey) -> Result<()>;
+    /// Moves a stored key that `load` reports as unreadable out of the way, without deleting it, so
+    /// `save` can store a new one. Fails on a readable key.
+    fn set_aside_unreadable(&self) -> Result<()> {
+        Err(Error::KeyStore("there is no unreadable key to move".into()))
+    }
 }
 
 #[derive(Debug, Default)]
@@ -90,12 +95,29 @@ mod dpapi {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
                 Err(e) => return Err(io_error(e)),
             };
+            // A file copied from another account or PC fails here. A read error above does not: it
+            // can be transient, and must not get the file moved aside.
             let plain = unprotect(&protected)?;
             let bytes: [u8; SecretKey::LEN] = plain
                 .as_slice()
                 .try_into()
-                .map_err(|_| Error::KeyStore("stored Secret Key has the wrong length".into()))?;
+                .map_err(|_| Error::UnreadableSecretKey)?;
             Ok(Some(SecretKey::from_bytes(bytes)))
+        }
+
+        fn set_aside_unreadable(&self) -> Result<()> {
+            if !matches!(self.load(), Err(Error::UnreadableSecretKey)) {
+                return Err(Error::KeyStore("there is no unreadable key to move".into()));
+            }
+            // rename overwrites on Windows, so take the first free name.
+            let target = (0u32..)
+                .map(|n| match n {
+                    0 => self.path.with_extension("key.old"),
+                    n => self.path.with_extension(format!("key.old{n}")),
+                })
+                .find(|p| !p.exists())
+                .ok_or_else(|| Error::KeyStore("no free name for the old key file".into()))?;
+            fs::rename(&self.path, target).map_err(io_error)
         }
 
         fn save(&self, key: &SecretKey) -> Result<()> {
@@ -181,7 +203,7 @@ mod dpapi {
                 CRYPTPROTECT_UI_FORBIDDEN,
                 &mut output,
             )
-            .map_err(|e| Error::KeyStore(format!("DPAPI unprotect failed: {e}")))?;
+            .map_err(|_| Error::UnreadableSecretKey)?;
             let plain = std::slice::from_raw_parts_mut(output.pbData, output.cbData as usize);
             let out = Zeroizing::new(plain.to_vec());
             zeroize::Zeroize::zeroize(plain);
@@ -229,5 +251,29 @@ mod tests {
             !on_disk.windows(SecretKey::LEN).any(|w| w == key.expose()),
             "the Secret Key is stored in plaintext"
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn dpapi_store_moves_only_an_unreadable_key_aside() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = DpapiKeyStore::new(dir.path().join("secret.key"));
+        assert!(store.set_aside_unreadable().is_err());
+
+        for (content, old) in [(b"first", "secret.key.old"), (b"other", "secret.key.old1")] {
+            std::fs::write(store.path(), content).unwrap();
+            assert!(matches!(store.load(), Err(Error::UnreadableSecretKey)));
+            store.set_aside_unreadable().unwrap();
+            assert!(store.load().unwrap().is_none());
+            assert_eq!(std::fs::read(dir.path().join(old)).unwrap(), content);
+        }
+        assert_eq!(
+            std::fs::read(dir.path().join("secret.key.old")).unwrap(),
+            b"first"
+        );
+
+        store.save(&SecretKey::generate().unwrap()).unwrap();
+        assert!(store.set_aside_unreadable().is_err());
+        assert!(store.load().unwrap().is_some());
     }
 }

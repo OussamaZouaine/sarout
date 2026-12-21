@@ -11,6 +11,8 @@ pub enum Error {
     InvalidSecretKey,
     #[error("no Secret Key is stored on this device")]
     MissingSecretKey,
+    #[error("this Windows account can't read the stored Secret Key")]
+    UnreadableSecretKey,
     #[error("item {0} failed to decrypt")]
     ItemCorrupted(Uuid),
     #[error("vault {0} failed to decrypt")]
