@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
@@ -34,8 +35,15 @@ impl LastLock {
     }
 }
 
+/// Set once the window holds a typed Secret Key: the next automatic lock must restart it even
+/// though no vault is open.
+#[derive(Default)]
+pub struct TypedKey(pub AtomicBool);
+
 pub fn lock(app: &AppHandle, reason: impl Into<Option<Reason>>) {
     let reason = reason.into();
+    // Swapped, so the idle poller restarts the window once and not on every tick.
+    let typed = reason.is_some() && app.state::<TypedKey>().0.swap(false, Ordering::SeqCst);
     let session = app.state::<Session>();
     let was_unlocked = session.is_unlocked();
     let locked = session.lock();
@@ -44,7 +52,7 @@ pub fn lock(app: &AppHandle, reason: impl Into<Option<Reason>>) {
     // or vault-less window is never restarted.
     // A lock from the window with no vault open is a fresh page saying hello while an older
     // unlock is still running: voiding that unlock is enough, and the reason it shows must stay.
-    if !locked || (reason.is_none() && !was_unlocked) {
+    if !typed && (!locked || (reason.is_none() && !was_unlocked)) {
         return;
     }
     // After the session lock, never before: a copy in progress holds that lock, so by now its

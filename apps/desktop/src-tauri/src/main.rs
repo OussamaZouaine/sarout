@@ -8,7 +8,9 @@ mod window;
 #[allow(unsafe_code)]
 mod wipe;
 
-use autolock::LastLock;
+use std::sync::atomic::Ordering;
+
+use autolock::{LastLock, TypedKey};
 use clipboard::Clipboard;
 use sarout_core::{
     DpapiKeyStore, GeneratorOptions, ItemData, KdfParams, UnlockedVault, default_vault_path,
@@ -74,6 +76,11 @@ fn needs_secret_key() -> bool {
 }
 
 #[tauri::command]
+fn secret_key_typed(typed: State<'_, TypedKey>) {
+    typed.0.store(true, Ordering::SeqCst);
+}
+
+#[tauri::command]
 async fn recover(
     app: AppHandle,
     password: Zeroizing<String>,
@@ -84,15 +91,15 @@ async fn recover(
         let opening = session.begin_open();
         let path = default_vault_path().ok_or("APPDATA is not set")?;
         let key_store = DpapiKeyStore::default_location().map_err(|e| e.to_string())?;
-        let vault = session::recover(
+        session::recover(
+            opening,
             &path,
             &password,
             &secret_key,
             &key_store,
             KdfParams::DEFAULT,
-        )
-        .map_err(|e| e.to_string())?;
-        opening.finish(vault)?;
+        )?;
+        app.state::<TypedKey>().0.store(false, Ordering::SeqCst);
         tray::refresh(&app);
         Ok(())
     })
@@ -201,6 +208,7 @@ fn main() {
         }))
         .manage(Session::default())
         .manage(LastLock::default())
+        .manage(TypedKey::default())
         .manage(window::Restart::default())
         .manage(Clipboard::default())
         .setup(|app| {
@@ -232,6 +240,7 @@ fn main() {
             create_vault,
             unlock,
             needs_secret_key,
+            secret_key_typed,
             recover,
             lock,
             lock_reason,

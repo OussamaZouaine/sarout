@@ -70,10 +70,20 @@ impl Session {
 impl Opening<'_> {
     /// Stores the vault unless a lock came in since `begin_open`; then the vault is dropped.
     pub fn finish(self, vault: UnlockedVault) -> Result<(), String> {
+        self.finish_after(vault, || Ok(()))
+    }
+
+    /// `before` writes to disk under the session lock, so a lock either voids it or waits for it.
+    fn finish_after(
+        self,
+        vault: UnlockedVault,
+        before: impl FnOnce() -> Result<(), Error>,
+    ) -> Result<(), String> {
         let mut state = self.session.state();
         if state.epoch != self.epoch {
             return Err("the vault was locked while it was opening".into());
         }
+        before().map_err(|e| e.to_string())?;
         state.vault = Some(vault);
         Ok(())
     }
@@ -231,35 +241,37 @@ pub fn unlock(
     Ok((vault, kit))
 }
 
-/// True when this Windows account has no usable stored key, so only the emergency kit opens the vault.
 pub fn needs_secret_key(key_store: &dyn SecretKeyStore) -> bool {
     matches!(key_store.load(), Ok(None) | Err(Error::UnreadableSecretKey))
 }
 
-/// Unlocks with the key typed from the emergency kit and stores it. Nothing on disk changes for
-/// the key unless the unlock succeeds.
 pub fn recover(
+    opening: Opening<'_>,
     path: &Path,
     password: &str,
     kit: &str,
     key_store: &dyn SecretKeyStore,
     kdf: KdfParams,
-) -> Result<UnlockedVault, Error> {
+) -> Result<(), String> {
     let unreadable = match key_store.load() {
         Ok(None) => false,
         Err(Error::UnreadableSecretKey) => true,
-        Ok(Some(_)) => return Err(Error::KeyStore("a Secret Key is already stored".into())),
-        Err(e) => return Err(e),
+        Ok(Some(_)) => return Err("a Secret Key is already stored".into()),
+        Err(e) => return Err(e.to_string()),
     };
-    let secret_key = SecretKey::parse(kit)?;
-    let vault = LockedVault::open(path)?.unlock(password, &secret_key, &kdf)?;
-    if unreadable {
-        key_store.set_aside_unreadable()?;
-    }
-    key_store.save(&secret_key)?;
+    let secret_key = SecretKey::parse(kit).map_err(|e| e.to_string())?;
+    let vault = LockedVault::open(path)
+        .and_then(|locked| locked.unlock(password, &secret_key, &kdf))
+        .map_err(|e| e.to_string())?;
+    opening.finish_after(vault, || {
+        if unreadable {
+            key_store.set_aside_unreadable()?;
+        }
+        key_store.save(&secret_key)
+    })?;
     // Typing the key shows the kit is saved. Best effort: a leftover marker only shows the kit again.
     let _ = confirm_kit_saved(path);
-    Ok(vault)
+    Ok(())
 }
 
 pub fn confirm_kit_saved(path: &Path) -> io::Result<()> {
@@ -456,23 +468,38 @@ mod tests {
             (PASSWORD, other.as_str(), Error::WrongSecretKey),
             ("wrong horse battery", kit.as_str(), Error::WrongCredentials),
         ];
+        let session = Session::default();
+        let try_recover = |password: &str, typed: &str| {
+            recover(
+                session.begin_open(),
+                &path,
+                password,
+                typed,
+                &keys,
+                FAST_KDF,
+            )
+        };
         for (password, typed, expected) in cases {
-            let err = recover(&path, password, typed, &keys, FAST_KDF).unwrap_err();
-            assert_eq!(err.to_string(), expected.to_string());
+            let err = try_recover(password, typed).unwrap_err();
+            assert_eq!(err, expected.to_string());
             assert!(keys.load().unwrap().is_none());
             assert!(kit_pending_marker(&path).exists());
         }
 
-        recover(&path, PASSWORD, &kit.to_lowercase(), &keys, FAST_KDF).unwrap();
+        // A lock while the KDF runs: the unlock is void and nothing is stored.
+        let opening = session.begin_open();
+        session.lock();
+        assert!(recover(opening, &path, PASSWORD, &kit, &keys, FAST_KDF).is_err());
+        assert!(keys.load().unwrap().is_none());
 
+        try_recover(PASSWORD, &kit.to_lowercase()).unwrap();
+
+        assert!(session.is_unlocked());
         assert!(!needs_secret_key(&keys));
         assert!(!kit_pending_marker(&path).exists());
         let (_, shown) = unlock(&path, PASSWORD, &keys, FAST_KDF).unwrap();
         assert!(shown.is_none());
-        assert!(matches!(
-            recover(&path, PASSWORD, &kit, &keys, FAST_KDF),
-            Err(Error::KeyStore(_))
-        ));
+        assert!(try_recover(PASSWORD, &kit).is_err());
     }
 
     /// Holds a key file this account can't read until it is set aside.
@@ -508,10 +535,13 @@ mod tests {
         let keys = UnreadableKeyStore::default();
         assert!(needs_secret_key(&keys));
 
-        assert!(recover(&path, "wrong horse battery", &kit, &keys, FAST_KDF).is_err());
+        let session = Session::default();
+        let try_recover =
+            |password: &str| recover(session.begin_open(), &path, password, &kit, &keys, FAST_KDF);
+        assert!(try_recover("wrong horse battery").is_err());
         assert!(!keys.moved.get());
 
-        recover(&path, PASSWORD, &kit, &keys, FAST_KDF).unwrap();
+        try_recover(PASSWORD).unwrap();
         assert!(!needs_secret_key(&keys));
     }
 
