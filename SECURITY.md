@@ -10,7 +10,7 @@ Do not open a public issue, pull request or discussion for a vulnerability.
 
 ## Supported versions
 
-Only the latest `main` is supported. Fixes are not backported.
+Only the latest `main` and the latest release are supported. Fixes are not backported.
 
 ## Scope
 
