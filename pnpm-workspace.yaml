@@ -2,3 +2,8 @@ packages:
   - apps/*
 allowBuilds:
   esbuild: false
+
+# linkedom (via wxt) pins htmlparser2 10, which only allows the vulnerable domutils 3.x.
+# Drop once linkedom asks for htmlparser2 12 or later.
+overrides:
+  "linkedom>htmlparser2": ^12.0.0
