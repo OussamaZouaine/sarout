@@ -19,6 +19,10 @@ Sarout (ساروت, "key" in Moroccan Darija) is a local-first password manager 
 
 Preview installers are on the [Releases](https://github.com/OussamaZouaine/sarout/releases) page. They are not code-signed, so Windows SmartScreen warns before running them; compare the file with `SHA256SUMS.txt` first (`Get-FileHash <file>` in PowerShell).
 
+## Backup
+
+Settings → Save a backup writes an encrypted copy of your vault. To restore it, choose "Restore from a backup" on the first screen of a PC without a vault. You need your Secret Key (emergency kit) and the master password you had when you made the backup.
+
 ## Building
 
 So far Sarout has its core library, a development CLI and the desktop app; browser autofill comes next. The build plan is in [docs/PLAN.md](docs/PLAN.md).
