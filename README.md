@@ -25,7 +25,7 @@ Settings → Save a backup writes an encrypted copy of your vault. To restore it
 
 ## Building
 
-So far Sarout has its core library, a development CLI and the desktop app; browser autofill comes next. The build plan is in [docs/PLAN.md](docs/PLAN.md).
+So far Sarout has its core library, a development CLI and the desktop app, and the browser extension fills logins (not in a release yet). The build plan is in [docs/PLAN.md](docs/PLAN.md).
 
 Requirements (Windows):
 - Rust stable, with the MSVC toolchain
