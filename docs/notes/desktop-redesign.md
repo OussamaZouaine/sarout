@@ -1,21 +1,18 @@
-# Desktop redesign (built, PR pending; branch `feat/desktop-redesign`)
+# Desktop design
 
-Goal (user, 2026-12-20): a distinctive, vault-logical UI for every screen; the window sized so pages never scroll (only the item list scrolls inside its pane).
+The first redesign (PR #22: khatam lock animation, Majorelle palette, top toolbar) was replaced on 2026-12-22 by the neutral design below. The user wants modern and clean.
 
-Phases (one or more commits each):
-
-1. ✅ Window 1040x700, min 900x620 (`tauri.conf.json`); palette and fonts (`index.css`, Geist removed).
-2. ✅ Gate screens: `Gate.tsx` (`Gate` layout, `GateHeader`), `Khatam.tsx` (states still/turning/open, `shake` counter keys the svg; CSS in `index.css`). `Unlock` waits `KHATAM_OPEN_MS` before `onUnlocked` unless reduced motion. `EmergencyKit` takes an optional `step`.
-3. ✅ Vault: toolbar + list pane + read-only detail pane, edit/new in the pane, shortcuts (see `docs/notes/desktop-items.md`). At the 900x620 minimum the page fits; only the detail pane scrolls, when the generator is open.
-4. ✅ Clipboard pill (`Vault.tsx`; CSS `.toast-in`, `.drain` in `index.css`), copy-check `.pop-in` (`CopyButton.tsx`), colored passwords (`Secret.tsx`, detail reveal and generator preview), button press scale 0.96 (`components/ui/button.tsx`).
-
-## Design plan
-
-- Identity: "sarout" is Darija for key; the logo's bow is a khatam (two overlapping squares). The khatam is the one bold element, as the lock mechanism (`Khatam.tsx`, CSS keyframes): still while locked, the squares counter-rotate while the KDF runs, they fold into one square as the key turns (rotateY) on success (~450 ms before the vault shows), a small rotation shake on a wrong password. Reduced motion: no rotation, crossfade.
-- Type: native Windows faces, no bundled font: `Segoe UI Variable Text/Display` (fallback Segoe UI, system-ui) for UI; `Cascadia Mono, Consolas` for secrets (unambiguous 0/O, 1/l/I). Drop `@fontsource-variable/geist`.
-- Color (oklch, shadcn vars in `index.css`): light = cool plaster background `0.975 0.005 275`, white cards, ink `0.2 0.03 275`, Majorelle-blue primary `0.49 0.2 272`; dark = indigo ink `0.17 0.025 272`, cards `0.21 0.03 272`, primary `0.66 0.17 272`. Extra tokens: `--pane` (list pane), `--brass` (key/secret key only), `--digit` (blue) and `--symbol` (amber) for colored passwords.
-- Layout: toolbar (logo, search with Ctrl+F, New, Lock) over two panes: list (~320 px, filter All / Logins / Notes, monogram tiles, scrolls) and a read-only detail pane (username, password, website, notes, then a created/edited footer) with an Edit button; edit and new replace the detail pane with the form (Save / Cancel / Delete). Empty vault and no selection get their own detail-pane states. Gate screens (onboarding, kit, unlock) share one centered layout with the khatam; onboarding is a real 2-step sequence (password, then kit).
-- Clipboard: one countdown pill at the bottom ("Password copied", draining bar over 30 s, role=status); copy buttons swap to a check (scale 0.25 to 1, blur 4px to 0, cubic-bezier(0.2, 0, 0, 1)). Buttons scale 0.96 on press. No animation on frequent/keyboard actions (selection, list).
+- Window: 1040x700, min 900x620 (`tauri.conf.json`). Pages never scroll at the minimum size; the item list scrolls inside its pane, and the detail pane when the generator is open.
+- Icon: a plain white key whose hole is an eight-point star. Microsoft's icon guidelines ask for one literal object and no letters, and no rival compared (1Password, Proton Pass, Keeper, NordPass, Dashlane, Bitwarden) uses a plain key.
+- Frame: pure greys. Blue is only for the primary action, focus, the bare logo, digits and the clipboard ring; the list selection is grey (1Password, Apple Passwords). Item tiles carry the colour.
+- Vault: 180px sidebar (filters with counts, Lock), 300px list with 54px rows (Proton Pass) and one "New item" menu (`components/ui/dropdown-menu.tsx`), detail pane.
+- Gate: one centred column with the app icon (`AppIcon` in `Logo.tsx`); the button shows progress.
+- Motion: only answers an action. Right password: the key becomes a check, like the copy buttons (`checkDrawn()` waits 350 ms, not at all with reduced motion; the user rejected a quarter turn), then the vault fades in. Wrong password: the key jiggles and the field at fault shakes; clearing `error` on submit is what restarts them. Selection, search, filters and lock stay instant.
+- Corners: 8px controls, 12px cards. `--radius-2xl` equals `--radius` on purpose, because the preset gives controls 2xl.
+- Rejected: the letter seen (س) drawn as a key on a blue rail (user: "looks weird"), khatam as the bow (a gear when small), a keyhole in an arch (generic), website logos in the list (fetching them reveals which sites are used).
+- Type: native Windows faces, nothing bundled: Segoe UI Variable for the UI, Cascadia Mono for secrets (keeps 0/O and 1/l/I apart).
+- Passwords: `Secret.tsx` colours digits (`--digit`) and symbols (`--symbol`); `--brass` is only for the Secret Key.
+- Clipboard: one countdown pill (`Vault.tsx`, `.drain`), copy buttons swap to a check (`CopyButton.tsx`, `.pop-in`), buttons scale 0.96 on press.
 
 ## Research (docs and public source, see the PR for links)
 
