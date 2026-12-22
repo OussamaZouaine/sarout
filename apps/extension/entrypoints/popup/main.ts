@@ -1,6 +1,6 @@
 import { browser } from 'wxt/browser';
 
-import type { Answer, Login } from '../../logins';
+import type { Failure, Group, Listing, Login } from '../../logins';
 
 // A quick answer replaces nothing, so the popup doesn't flash.
 const LOADING_MS = 300;
@@ -17,6 +17,10 @@ const PROBLEMS: Record<string, [title: string, hint: string]> = {
     'Install the Sarout app on this PC, or reinstall it if it’s already there.',
   ],
   refused_page: ['Sarout can’t fill this page', 'It only works on https websites with a full domain name.'],
+  no_fields: [
+    'No login form found',
+    'Open the page’s login form so its fields are visible, then try again.',
+  ],
   slow: ['Sarout isn’t answering', 'If this stays here, quit the Sarout app and start it again.'],
 };
 
@@ -50,7 +54,7 @@ function hue(title: string) {
   return h;
 }
 
-function row({ title, username }: Login) {
+function row({ title, username, item_id }: Login, origin: string) {
   const tile = element('span', 'tile', [...title.trim()][0]?.toUpperCase() ?? '?');
   tile.style.setProperty('--hue', String(hue(title)));
   tile.ariaHidden = 'true';
@@ -59,30 +63,53 @@ function row({ title, username }: Login) {
     element('span', 'name', title || 'Untitled'),
     element('span', 'username', username || 'No username'),
   );
-  const item = element('li', 'login');
-  item.append(tile, text);
+  const button = element('button', 'login');
+  button.append(tile, text, element('span', 'action', 'Fill'));
+  button.addEventListener('click', () => {
+    void request<Failure | { filled: true }>({ type: 'fill', origin, item_id }, 'Filling…', () =>
+      window.close(),
+    );
+  });
+  const item = element('li', '');
+  item.append(button);
   return item;
 }
 
-function render(answer: Answer) {
-  if ('error' in answer) return problem(answer.error);
-  if (!answer.logins.length) {
-    return notice(`No logins for ${answer.site}`, 'You can add one in the Sarout app.');
+function render({ groups }: { groups: Group[] }) {
+  const filled = groups.filter((g) => g.logins.length);
+  if (!filled.length) {
+    const sites = [...new Set(groups.map((g) => g.site))].join(' or ');
+    return notice(`No logins for ${sites}`, 'You can add one in the Sarout app.');
   }
-  const list = element('ul', 'logins');
-  list.append(...answer.logins.map(row));
-  show(element('h1', 'site', answer.site), list);
+  show(
+    ...filled.flatMap((g) => {
+      const list = element('ul', 'logins');
+      list.append(...g.logins.map((l) => row(l, g.origin)));
+      const site = g === groups[0] ? g.site : `${g.site}, in a frame on this page`;
+      return [element('h1', 'site', site), list];
+    }),
+  );
 }
 
-const timers = [
-  setTimeout(() => show(element('p', 'hint', 'Looking for logins…')), LOADING_MS),
-  setTimeout(problem, SLOW_MS, 'slow'),
-];
-browser.runtime
-  .sendMessage('list_logins')
-  .then(render)
-  .catch((e: unknown) => {
+async function request<T extends object>(
+  message: object,
+  progress: string,
+  done: (answer: Exclude<T, Failure>) => void,
+) {
+  const timers = [
+    setTimeout(() => show(element('p', 'hint', progress)), LOADING_MS),
+    setTimeout(problem, SLOW_MS, 'slow'),
+  ];
+  try {
+    const answer: T = await browser.runtime.sendMessage(message);
+    if ('error' in answer) problem(String(answer.error));
+    else done(answer as Exclude<T, Failure>);
+  } catch (e) {
     console.error(e);
     problem('internal');
-  })
-  .finally(() => timers.forEach(clearTimeout));
+  } finally {
+    timers.forEach(clearTimeout);
+  }
+}
+
+void request<Listing>({ type: 'list_logins' }, 'Looking for logins…', render);
