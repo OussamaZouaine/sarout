@@ -2,6 +2,8 @@ import { browser } from 'wxt/browser';
 
 import type { Answer, Login } from '../../logins';
 
+// A quick answer replaces nothing, so the popup doesn't flash.
+const LOADING_MS = 300;
 const SLOW_MS = 5000;
 
 const PROBLEMS: Record<string, [title: string, hint: string]> = {
@@ -12,9 +14,9 @@ const PROBLEMS: Record<string, [title: string, hint: string]> = {
   app_unavailable: ['Sarout isn’t running', 'Start the Sarout app, then come back here.'],
   no_host: [
     'Sarout isn’t connected',
-    'Install the Sarout app on this PC, or update it to the latest version.',
+    'Install the Sarout app on this PC, or reinstall it if it’s already there.',
   ],
-  refused_page: ['Sarout can’t fill this page', 'It only works on secure (https) websites.'],
+  refused_page: ['Sarout can’t fill this page', 'It only works on https websites with a full domain name.'],
   slow: ['Sarout isn’t answering', 'If this stays here, quit the Sarout app and start it again.'],
 };
 
@@ -72,7 +74,10 @@ function render(answer: Answer) {
   show(element('h1', 'site', answer.site), list);
 }
 
-const slow = setTimeout(problem, SLOW_MS, 'slow');
+const timers = [
+  setTimeout(() => show(element('p', 'hint', 'Looking for logins…')), LOADING_MS),
+  setTimeout(problem, SLOW_MS, 'slow'),
+];
 browser.runtime
   .sendMessage('list_logins')
   .then(render)
@@ -80,4 +85,4 @@ browser.runtime
     console.error(e);
     problem('internal');
   })
-  .finally(() => clearTimeout(slow));
+  .finally(() => timers.forEach(clearTimeout));
