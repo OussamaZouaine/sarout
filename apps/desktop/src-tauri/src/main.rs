@@ -140,14 +140,16 @@ async fn save_backup(
     name: String,
 ) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(dest) = dialog::save_backup(&window, &name) else {
-            return Ok(None);
-        };
-        // Checked after the dialog, which can stay open across a lock. Not run inside `with`: a
-        // stalled USB stick would hold the session, and every lock would wait for it.
+        // Checked only before the dialog, which stays open across a lock: refusing its Save then would
+        // write nothing with no window left to say so. The copy needs no keys and stays encrypted.
         if !app.state::<Session>().is_unlocked() {
             return Err("the vault is locked".into());
         }
+        let Some(dest) = dialog::save_backup(&window, &name) else {
+            return Ok(None);
+        };
+        // Not run inside `with`: a stalled USB stick would hold the session, and every lock would
+        // wait for it.
         let path = default_vault_path().ok_or("APPDATA is not set")?;
         LockedVault::open(path)
             .and_then(|vault| vault.backup_to(&dest))
