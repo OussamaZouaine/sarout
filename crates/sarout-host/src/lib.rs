@@ -10,7 +10,6 @@ use zeroize::Zeroizing;
 #[allow(unsafe_code)]
 pub mod win;
 
-/// The app's executable name, which the host requires at the other end of the pipe.
 pub const APP_EXE: &str = "sarout-desktop.exe";
 pub const HOST_EXE: &str = "sarout-host.exe";
 
@@ -42,24 +41,29 @@ pub fn write_frame(output: &mut impl Write, body: &[u8]) -> io::Result<()> {
     output.flush()
 }
 
-/// One request, one response, in turn: a synchronous pipe handle can't read and write at once.
-pub fn forward(
+/// One connection per request: closing it makes the app free, and so wipe, the pipe buffer that
+/// held a password, and an app started or restarted since the last request is simply found.
+pub fn forward<App: Read + Write>(
     input: &mut impl Read,
     output: &mut impl Write,
-    app: &mut (impl Read + Write),
+    mut connect: impl FnMut() -> io::Result<App>,
 ) -> io::Result<()> {
     while let Some(request) = read_frame(input, MAX_REQUEST)? {
-        let response = write_frame(app, &request).and_then(|()| read_frame(app, MAX_RESPONSE));
-        let Ok(Some(response)) = response else {
-            return write_frame(output, APP_UNAVAILABLE);
-        };
-        write_frame(output, &response)?;
+        let response = connect().and_then(|mut app| {
+            write_frame(&mut app, &request)?;
+            read_frame(&mut app, MAX_RESPONSE)
+        });
+        match response {
+            Ok(Some(response)) => write_frame(output, &response)?,
+            _ => write_frame(output, APP_UNAVAILABLE)?,
+        }
     }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
     use std::io::Cursor;
 
     use super::*;
@@ -70,21 +74,21 @@ mod tests {
         out
     }
 
-    // Reads the scripted responses and keeps what was written.
-    struct App {
-        responses: Cursor<Vec<u8>>,
-        requests: Vec<u8>,
+    // Answers one request with a scripted response.
+    struct App<'a> {
+        response: Cursor<Vec<u8>>,
+        requests: &'a RefCell<Vec<u8>>,
     }
 
-    impl Read for App {
+    impl Read for App<'_> {
         fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-            self.responses.read(buf)
+            self.response.read(buf)
         }
     }
 
-    impl Write for App {
+    impl Write for App<'_> {
         fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-            self.requests.write(buf)
+            self.requests.borrow_mut().write(buf)
         }
 
         fn flush(&mut self) -> io::Result<()> {
@@ -93,18 +97,35 @@ mod tests {
     }
 
     #[test]
-    fn forwards_frames_unchanged_and_reports_a_lost_app() {
+    fn forwards_each_request_on_its_own_connection() {
         let input = [frame(b"one"), frame(b"two"), frame(b"three")].concat();
-        let mut app = App {
-            responses: Cursor::new(frame(b"first")),
-            requests: Vec::new(),
-        };
+        let requests = RefCell::new(Vec::new());
         let mut output = Vec::new();
+        let mut calls = 0;
 
-        forward(&mut Cursor::new(input), &mut output, &mut app).unwrap();
+        forward(&mut Cursor::new(input), &mut output, || {
+            calls += 1;
+            // The app is not running for the second request.
+            if calls == 2 {
+                return Err(io::ErrorKind::NotFound.into());
+            }
+            Ok(App {
+                response: Cursor::new(frame(format!("answer {calls}").as_bytes())),
+                requests: &requests,
+            })
+        })
+        .unwrap();
 
-        assert_eq!(app.requests, [frame(b"one"), frame(b"two")].concat());
-        assert_eq!(output, [frame(b"first"), frame(APP_UNAVAILABLE)].concat());
+        assert_eq!(
+            requests.into_inner(),
+            [frame(b"one"), frame(b"three")].concat()
+        );
+        let expected = [
+            frame(b"answer 1"),
+            frame(APP_UNAVAILABLE),
+            frame(b"answer 3"),
+        ];
+        assert_eq!(output, expected.concat());
     }
 
     #[test]

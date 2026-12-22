@@ -4,6 +4,7 @@ use std::io;
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use sarout_core::{Error, ItemData, PagePolicy, Site, UnlockedVault};
 use sarout_host::win::{self, OwnerOnly};
@@ -77,7 +78,6 @@ enum Code {
     Internal,
 }
 
-/// Answers one request. `lock` is what the `lock` call runs.
 fn handle(session: &Session, request: &[u8], lock: impl FnOnce()) -> Vec<u8> {
     let request: Value = serde_json::from_slice(request).unwrap_or_default();
     let id = match request.get("id") {
@@ -187,18 +187,23 @@ pub fn start(app: AppHandle) {
                 autolock::lock(&app, Reason::Browser);
             })
         });
-        let result = async {
-            let server = Server::bind(&win::pipe_name()?)?;
-            server
-                .run(win::beside_me(sarout_host::HOST_EXE)?, answer)
-                .await
-        };
+        let paths =
+            win::pipe_name().and_then(|name| Ok((name, win::beside_me(sarout_host::HOST_EXE)?)));
         // Without the pipe the app still works; only the browser can't reach it.
-        if let Err(e) = result.await {
-            eprintln!("the browser connection is unavailable: {e}");
+        let (name, host) = match paths {
+            Ok(paths) => paths,
+            Err(e) => return eprintln!("the browser connection is unavailable: {e}"),
+        };
+        loop {
+            let server = Server::bind_when_free(&name).await;
+            if let Err(e) = server.run(host.clone(), Arc::clone(&answer)).await {
+                eprintln!("the browser connection broke, reopening it: {e}");
+            }
         }
     });
 }
+
+const RETRY: Duration = Duration::from_secs(2);
 
 struct Server {
     name: String,
@@ -212,6 +217,23 @@ impl Server {
             next: instance(name, true)?,
             name: name.to_owned(),
         })
+    }
+
+    // A copy of the app that is still quitting holds the pipe for a moment; giving up would
+    // leave the browser cut off until the next restart, with nothing on screen to say so.
+    async fn bind_when_free(name: &str) -> Self {
+        let mut reported = false;
+        loop {
+            match Self::bind(name) {
+                Ok(server) => return server,
+                Err(e) if !reported => {
+                    eprintln!("the browser connection is unavailable, retrying: {e}");
+                    reported = true;
+                }
+                Err(_) => {}
+            }
+            tokio::time::sleep(RETRY).await;
+        }
     }
 
     async fn run<F>(mut self, client: PathBuf, answer: Arc<F>) -> io::Result<()>
@@ -422,11 +444,13 @@ mod tests {
         tauri::async_runtime::spawn(server.run(client, echo));
 
         let me = std::env::current_exe().unwrap();
-        let mut app = win::connect(&name, &me).unwrap();
         let mut input = Vec::new();
         write_frame(&mut input, b"hello").unwrap();
         let mut output = Vec::new();
-        forward(&mut Cursor::new(input), &mut output, &mut app).unwrap();
+        forward(&mut Cursor::new(input), &mut output, || {
+            win::connect(&name, &me)
+        })
+        .unwrap();
         read_frame(&mut &output[..], MAX_RESPONSE)
             .unwrap()
             .unwrap()
@@ -440,6 +464,20 @@ mod tests {
 
         let other = PathBuf::from(std::env::var("ComSpec").unwrap());
         assert_eq!(round_trip(other), APP_UNAVAILABLE);
+    }
+
+    #[test]
+    fn the_server_takes_the_pipe_once_it_is_free() {
+        let name = format!(r"\\.\pipe\sarout-test-{}", Uuid::new_v4());
+        tauri::async_runtime::block_on(async {
+            let holder = Server::bind(&name).unwrap();
+            let waiting = tauri::async_runtime::spawn({
+                let name = name.clone();
+                async move { Server::bind_when_free(&name).await.name }
+            });
+            drop(holder);
+            assert_eq!(waiting.await.unwrap(), name);
+        });
     }
 
     #[test]

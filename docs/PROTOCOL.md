@@ -6,7 +6,7 @@ How the browser extension asks the desktop app for logins.
 extension ──stdio──> sarout-host.exe ──named pipe──> desktop app (holds the vault)
 ```
 
-The host forwards frames and nothing else: it holds no keys and no state, and it never parses a request.
+The host forwards frames and nothing else: it holds no keys and no state, and it never parses a request. It opens a new pipe connection for each request and closes it after the response, so the app frees (and wipes) its pipe buffer right away, and an app started or restarted in between is found.
 
 ## Framing
 
@@ -53,7 +53,7 @@ A request is one JSON object with an `id` (number or string), a `type` and the t
 | `unknown_type` | |
 | `too_large` | The response would exceed the limit. |
 | `internal` | Reading the vault failed. Details are never sent. |
-| `app_unavailable` | Sent by the **host**, with no `id`: the app isn't running, or the pipe isn't served by the app. The host then exits. |
+| `app_unavailable` | Sent by the **host**, with no `id`: the app isn't running, or the pipe isn't served by the app. The next request tries again. |
 
 ## Pipe
 
