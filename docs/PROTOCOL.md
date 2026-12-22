@@ -1,0 +1,72 @@
+# Sarout native messaging protocol
+
+How the browser extension asks the desktop app for logins.
+
+```
+extension ──stdio──> sarout-host.exe ──named pipe──> desktop app (holds the vault)
+```
+
+The host forwards frames and nothing else: it holds no keys and no state, and it never parses a request.
+
+## Framing
+
+Both links use the same frame: a 4-byte little-endian length, then that many bytes of UTF-8 JSON.
+
+| Direction | Limit |
+|---|---|
+| request | 64 KiB |
+| response | 1,000,000 bytes (browsers reject host messages over 1 MB) |
+
+A frame over the limit closes the connection.
+
+**One response per request, in order.** The app never sends anything unasked, and a client must read the response before sending the next request. The host relies on this: it uses one synchronous pipe handle, where a blocked read would stall a write.
+
+## Messages
+
+A request is one JSON object with an `id` (number or string), a `type` and the type's fields. The response echoes the `id` and has either `result` or `error`.
+
+```json
+{"id": 1, "type": "get_login", "url": "https://github.com/login", "item_id": "…"}
+{"id": 1, "result": {"username": "example-user", "password": "…"}}
+{"id": 1, "error": "locked"}
+```
+
+| `type` | fields | `result` |
+|---|---|---|
+| `status` | | `{"locked": bool, "version": "0.2.0"}` |
+| `list_logins` | `url` | `[{"item_id", "title", "username"}]` for that page only |
+| `get_login` | `url`, `item_id` | `{"username", "password"}`, after matching the page again |
+| `lock` | | `{"ok": true}` |
+
+`save_login` and `generate` come with Phase 4 and answer `unknown_type` until then.
+
+`url` is the address of the **frame that will be filled** (`sender.url` / `sender.origin` in the background script), never a value from a content script. An iframe login therefore matches the frame's site, not the tab's, because the frame's site receives the password. Matching is defined in [ORIGIN.md](ORIGIN.md).
+
+## Errors
+
+| `error` | Meaning |
+|---|---|
+| `locked` | The vault is locked. The extension shows "Unlock Sarout". |
+| `refused_page` | The page can't be filled (for example `http` on the internet). |
+| `not_found` | No such login for this page. The same answer for a missing item and for one that belongs to another site, so a caller learns nothing about other sites. |
+| `bad_request` | Not a request object, or a field is missing or has the wrong type. `id` is `null` if it couldn't be read. |
+| `unknown_type` | |
+| `too_large` | The response would exceed the limit. |
+| `internal` | Reading the vault failed. Details are never sent. |
+| `app_unavailable` | Sent by the **host**, with no `id`: the app isn't running, or the pipe isn't served by the app. The host then exits. |
+
+## Pipe
+
+`\\.\pipe\sarout-<user SID>`, byte mode, local clients only.
+
+Three checks, all failing closed:
+
+1. **ACL.** The pipe's DACL grants access to the current user's SID and nobody else.
+2. **The app checks the client.** The process at the other end (`GetNamedPipeClientProcessId` → `QueryFullProcessImageNameW`) must be `sarout-host.exe` in the app's own folder.
+3. **The host checks the server.** The serving process must be `sarout-desktop.exe` in the host's own folder. Pipe names are shared by the whole machine, so without this another user could create the pipe before the app does and receive what the browser sends.
+
+The app creates the pipe with "first instance" set, so it fails rather than join a pipe somebody else owns. The host connects with identification-level impersonation only.
+
+### What this does not stop
+
+Any program running as the same user can start the real `sarout-host.exe` and write to its stdin, so the client path check is a filter, not a boundary. Such malware is outside the threat model ([PLAN.md section 2](PLAN.md#2-threat-model)). Which extensions may start the host is set by the browser's native messaging manifest.
