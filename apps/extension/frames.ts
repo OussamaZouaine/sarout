@@ -2,64 +2,98 @@ import type { Browser } from 'wxt/browser';
 
 import { type Credentials, type Failure, getLogin } from './logins';
 
-/** Answers a frame that found login fields. */
-type Job = (origin: string) => Promise<Credentials | undefined>;
+type Sender = Browser.runtime.MessageSender;
+
+/** `login_frame`: a frame has login fields. `want_login`: they passed every check, fill them. */
+export type FrameMessage = 'login_frame' | 'want_login';
+
+interface Job {
+  type: FrameMessage;
+  answer: (origin: string, frame: number) => Promise<Credentials | undefined>;
+}
 
 const jobs = new Map<number, Job>();
 
-/** A frame has fields. Only `sender`, which the browser fills in, says which frame it is. */
-export async function onLoginFrame(sender: Browser.runtime.MessageSender) {
+/** Only `sender`, which the browser fills in, says which frame is asking. */
+export async function onFrameMessage(type: FrameMessage, sender: Sender) {
   const tab = sender.tab?.id;
-  const job = tab === undefined ? undefined : jobs.get(tab);
-  if (tab === undefined || !job || !sender.origin) return;
-  const answer = await job(sender.origin);
+  if (tab === undefined || sender.frameId === undefined || !sender.origin) return;
+  const job = jobs.get(tab);
+  if (job?.type !== type) return;
+  const answer = await job.answer(sender.origin, sender.frameId);
   // The time was up while the app answered.
   return jobs.get(tab) === job ? answer : undefined;
 }
 
-type Inject = (tab: number) => Promise<{ result?: unknown }[]>;
-
-async function run(tab: number, job: Job, inject: Inject, limit: number) {
-  jobs.set(tab, job);
+async function run<T>(tab: number, job: Job, work: Promise<T>, limit: number) {
   let timer;
   const late = new Promise<undefined>((r) => (timer = setTimeout(r, limit)));
   try {
-    return await Promise.race([inject(tab), late]);
+    return await Promise.race([work, late]);
   } finally {
     clearTimeout(timer);
     if (jobs.get(tab) === job) jobs.delete(tab);
   }
 }
 
-/** The origins of the frames that have a login form. */
-export async function findLoginFrames(tab: number, inject: Inject, limit = 1000) {
-  const origins = new Set<string>();
-  const job: Job = async (origin) => {
-    origins.add(origin);
-    return undefined;
+/** The frames that have a login form, by origin. */
+export async function findLoginFrames(tab: number, inject: () => Promise<unknown>, limit = 1000) {
+  const frames = new Map<string, number[]>();
+  const job: Job = {
+    type: 'login_frame',
+    answer: async (origin, frame) => {
+      frames.set(origin, [...(frames.get(origin) ?? []), frame]);
+      return undefined;
+    },
   };
-  // Pages that take no scripts (browser pages) simply have no frames to offer.
-  await run(tab, job, inject, limit).catch(() => {});
-  return origins;
+  jobs.set(tab, job);
+  // Browser pages take no scripts, so they have no frames to offer.
+  await run(tab, job, inject().catch(() => {}), limit);
+  return frames;
 }
 
-/** Fills the frames of `origin`, the one the user picked. */
+export interface Pick {
+  origin: string;
+  item_id: string;
+  frames: number[];
+}
+
+/** Tries the frames in turn and stops at the first that could be filled. */
 export async function fillLogin(
   tab: number,
-  { origin, item_id }: { origin: string; item_id: string },
-  inject: Inject,
+  { origin, item_id, frames }: Pick,
+  inject: (frame: number) => Promise<{ result?: unknown }[]>,
   ask: Parameters<typeof getLogin>[2],
   limit = 4000,
 ): Promise<Failure | { filled: true }> {
-  let error = 'no_fields';
-  const job: Job = async (frame) => {
-    if (frame !== origin) return;
-    const answer = await getLogin(frame, item_id, ask);
-    if (!('error' in answer)) return answer;
-    error = answer.error;
-    return;
+  let current: number | undefined;
+  let error: string | undefined;
+  const job: Job = {
+    type: 'want_login',
+    answer: async (sender, frame) => {
+      if (sender !== origin || frame !== current) return;
+      error = 'slow';
+      const answer = await getLogin(sender, item_id, ask);
+      error = 'error' in answer ? answer.error : undefined;
+      return 'error' in answer ? undefined : answer;
+    },
   };
-  const results = await run(tab, job, inject, limit);
-  if (!results) return { error: 'slow' };
-  return results.some((r) => r.result === true) ? { filled: true } : { error };
+  const tryFrames = async () => {
+    let blocked = true;
+    for (const frame of frames) {
+      if (jobs.get(tab) !== job) break;
+      current = frame;
+      try {
+        const results = await inject(frame);
+        blocked = false;
+        if (results.some((r) => r.result === true)) return { filled: true as const };
+      } catch (e) {
+        console.error('could not run in the frame:', e);
+      }
+      if (error) break;
+    }
+    return { error: error ?? (blocked ? 'blocked_page' : 'no_fields') };
+  };
+  jobs.set(tab, job);
+  return (await run(tab, job, tryFrames(), limit)) ?? { error: error ?? 'no_fields' };
 }

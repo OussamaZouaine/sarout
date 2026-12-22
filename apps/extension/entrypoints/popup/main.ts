@@ -17,6 +17,7 @@ const PROBLEMS: Record<string, [title: string, hint: string]> = {
     'Install the Sarout app on this PC, or reinstall it if it’s already there.',
   ],
   refused_page: ['Sarout can’t fill this page', 'It only works on https websites with a full domain name.'],
+  blocked_page: ['Sarout can’t fill this page', 'The browser doesn’t let extensions work here.'],
   no_fields: [
     'No login form found',
     'Open the page’s login form so its fields are visible, then try again.',
@@ -54,7 +55,7 @@ function hue(title: string) {
   return h;
 }
 
-function row({ title, username, item_id }: Login, origin: string) {
+function row({ title, username, item_id }: Login, { origin, frames }: Group) {
   const tile = element('span', 'tile', [...title.trim()][0]?.toUpperCase() ?? '?');
   tile.style.setProperty('--hue', String(hue(title)));
   tile.ariaHidden = 'true';
@@ -66,7 +67,7 @@ function row({ title, username, item_id }: Login, origin: string) {
   const button = element('button', 'login');
   button.append(tile, text, element('span', 'action', 'Fill'));
   button.addEventListener('click', () => {
-    void request<Failure | { filled: true }>({ type: 'fill', origin, item_id }, 'Filling…', () =>
+    void request<Failure | { filled: true }>({ type: 'fill', origin, item_id, frames }, 'Filling…', () =>
       window.close(),
     );
   });
@@ -84,8 +85,8 @@ function render({ groups }: { groups: Group[] }) {
   show(
     ...filled.flatMap((g) => {
       const list = element('ul', 'logins');
-      list.append(...g.logins.map((l) => row(l, g.origin)));
-      const site = g === groups[0] ? g.site : `${g.site}, in a frame on this page`;
+      list.append(...g.logins.map((l) => row(l, g)));
+      const site = g.frames.includes(0) ? g.site : `${g.site}, in a frame on this page`;
       return [element('h1', 'site', site), list];
     }),
   );

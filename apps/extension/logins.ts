@@ -14,11 +14,13 @@ export interface Group {
   origin: string;
   site: string;
   logins: Login[];
+  /** Frames to fill, in order. The page itself is frame 0. */
+  frames: number[];
 }
 
 /**
  * `error` is a code from docs/PROTOCOL.md, or one of ours: `no_host` (the browser can't start the
- * host), `no_fields` and `slow`.
+ * host), `blocked_page` (the browser takes no scripts there), `no_fields` and `slow`.
  */
 export type Failure = { error: string };
 export type Listing = { groups: Group[] } | Failure;
@@ -41,29 +43,34 @@ async function call(ask: Ask, request: object): Promise<{ result: unknown } | Fa
 // Each origin starts a host process, and the page decides how many frames it has.
 const MAX_FRAME_ORIGINS = 5;
 
-/** `url` is the tab's address, `frames` the origins of the frames that have a login form. */
+/** `url` is the tab's address, `frames` the frames that have a login form, by origin. */
 export async function listLogins(
   url: string | undefined,
-  frames: Iterable<string>,
+  frames: Map<string, number[]>,
   ask: Ask,
 ): Promise<Listing> {
   // Only the origin: matching needs no more, paths can carry tokens, and a URL over the
   // request limit would make the host exit.
   // Asked even without a URL (browser pages hide theirs), so a missing app is still reported.
   const page = URL.parse(url ?? '')?.origin ?? '';
-  const others = [...new Set(frames)].filter((o) => o !== page && o !== 'null');
-  const [first, ...rest] = await Promise.all(
-    [page, ...others.slice(0, MAX_FRAME_ORIGINS)].map((origin) => group(origin, ask)),
-  );
-  if (!first || 'error' in first) return first ?? { error: 'internal' };
-  return { groups: [first, ...rest.filter((g) => 'logins' in g)] };
+  const others = [...frames].filter(([origin]) => origin !== page && origin !== 'null');
+  const [first, ...rest] = await Promise.all([
+    // Frame 0 even if no form was found: it may have opened since.
+    group(page, [...new Set([0, ...(frames.get(page) ?? [])])], ask),
+    ...others.slice(0, MAX_FRAME_ORIGINS).map(([origin, ids]) => group(origin, ids, ask)),
+  ]);
+  const inFrames = rest.filter((g) => 'logins' in g);
+  if ('logins' in first) return { groups: [first, ...inFrames] };
+  // A page that can't be filled may still hold a frame that can.
+  const usable = first.error === 'refused_page' && inFrames.some((g) => g.logins.length);
+  return usable ? { groups: inFrames } : first;
 }
 
-async function group(origin: string, ask: Ask): Promise<Group | Failure> {
+async function group(origin: string, frames: number[], ask: Ask): Promise<Group | Failure> {
   const answer = await call(ask, { type: 'list_logins', url: origin });
   if ('error' in answer) return answer;
   if (!Array.isArray(answer.result)) return { error: 'internal' };
-  return { origin, site: new URL(origin).hostname, logins: answer.result };
+  return { origin, site: new URL(origin).hostname, logins: answer.result, frames };
 }
 
 /** `origin` must come from the browser (`sender.origin`). */
