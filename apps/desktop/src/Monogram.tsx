@@ -1,6 +1,7 @@
-import { IconNote } from '@tabler/icons-react';
+import { IconAlertTriangle, IconNote } from '@tabler/icons-react';
 import { cn } from 'cn';
 import type { CSSProperties } from 'react';
+import type { ItemSummary } from './items';
 
 // A stable hue per title, so an item keeps its colour across sessions without storing one.
 function hue(title: string) {
@@ -14,15 +15,16 @@ export function Monogram({
   title,
   className,
 }: {
-  kind: 'login' | 'note';
+  kind: ItemSummary['kind'];
   title: string;
   className?: string;
 }) {
   const base = 'flex shrink-0 items-center justify-center rounded-lg font-heading font-semibold';
-  if (kind === 'note') {
+  if (kind !== 'login') {
+    const Icon = kind === 'note' ? IconNote : IconAlertTriangle;
     return (
       <span aria-hidden className={cn(base, 'bg-muted text-muted-foreground', className)}>
-        <IconNote className="size-[55%]" />
+        <Icon className="size-[55%]" />
       </span>
     );
   }

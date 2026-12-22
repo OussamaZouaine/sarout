@@ -25,6 +25,7 @@ import { ItemForm } from './ItemForm';
 import type { ItemSummary } from './items';
 import { Logo } from './Logo';
 import { Monogram } from './Monogram';
+import { UnreadableItem } from './UnreadableItem';
 
 type Filter = 'all' | 'login' | 'note';
 type Mode = { kind: 'view' } | { kind: 'edit'; id: string } | { kind: 'new'; type: 'login' | 'note' };
@@ -156,7 +157,7 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
         void lock();
       } else if (key === 'n' && !e.shiftKey && viewing) {
         setMode({ kind: 'new', type: 'login' });
-      } else if (key === 'e' && !e.shiftKey && viewing && selected) {
+      } else if (key === 'e' && !e.shiftKey && viewing && selected && selected.kind !== 'unreadable') {
         setMode({ kind: 'edit', id: selected.id });
       } else if (key === 'c' && viewing && !typing && !window.getSelection()?.toString()) {
         copyField(e.shiftKey ? 'password' : 'username');
@@ -200,6 +201,12 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
     focusNext.current = id ? focus : 'list';
   }
 
+  function removed(id: string | null) {
+    // Drop it now, so focus doesn't land on a list the reload is about to replace.
+    setItems((l) => l && l.filter((i) => i.id !== id));
+    finishEdit(null, 'list');
+  }
+
   let detail: ReactNode;
   if (mode.kind !== 'view') {
     detail = (
@@ -207,12 +214,7 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
         key={mode.kind === 'edit' ? mode.id : `new-${mode.type}`}
         target={mode.kind === 'edit' ? { id: mode.id } : { kind: mode.type }}
         onSaved={(id) => finishEdit(id, 'detail')}
-        onDeleted={() => {
-          // Drop it now, so focus doesn't land on a list the reload is about to replace.
-          const gone = mode.kind === 'edit' ? mode.id : null;
-          setItems((l) => l && l.filter((i) => i.id !== gone));
-          finishEdit(null, 'list');
-        }}
+        onDeleted={() => removed(mode.kind === 'edit' ? mode.id : null)}
         onCancel={() => finishEdit(mode.kind === 'edit' ? mode.id : selectedId, 'detail')}
         onCopied={onCopied}
       />
@@ -255,6 +257,16 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
           ))}
         </dl>
       </Placeholder>
+    );
+  } else if (selected.kind === 'unreadable') {
+    detail = (
+      <UnreadableItem
+        key={selected.id}
+        item={selected}
+        titleRef={detailTitle}
+        onDeleted={() => removed(selected.id)}
+        onError={setError}
+      />
     );
   } else {
     detail = (
@@ -366,10 +378,14 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
                   <Monogram kind={item.kind} title={item.title} className="size-8 text-sm" />
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-medium">
-                      {item.title || 'Untitled'}
+                      {item.kind === 'unreadable' ? 'Unreadable item' : item.title || 'Untitled'}
                     </span>
                     <span className="block truncate text-xs text-muted-foreground">
-                      {item.kind === 'note' ? 'Secure note' : item.subtitle || 'No username'}
+                      {item.kind === 'login'
+                        ? item.subtitle || 'No username'
+                        : item.kind === 'note'
+                          ? 'Secure note'
+                          : 'Can’t be opened'}
                     </span>
                   </span>
                 </li>

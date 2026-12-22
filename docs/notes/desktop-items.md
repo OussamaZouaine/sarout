@@ -13,4 +13,4 @@ Generator: `Generator.tsx` (characters or passphrase, live preview, Use fills th
 Copy buttons (detail pane, form fields; the list copies by Ctrl+C / Ctrl+Shift+C because a listbox option can't hold buttons): `docs/notes/desktop-clipboard.md`.
 
 Not yet: TOTP, more than one URL in the UI.
-Known, from core: `list_items` fails on the first item that does not decrypt, so one corrupt item hides the list behind an error. Fix in core (skip or flag the bad row) in a later slice.
+Unreadable rows (damaged, or saved by a newer version) don't hide the list: core `list_items` returns them apart (`Listing.unreadable`), the UI shows each as an "Unreadable item" row (`UnreadableItem.tsx`) that can only be deleted, and `sarout list` prints them last. A row whose id is not a UUID shows up but can't be deleted.

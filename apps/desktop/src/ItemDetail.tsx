@@ -8,7 +8,7 @@ import type { ItemData, ItemSummary } from './items';
 import { Monogram } from './Monogram';
 import { Secret } from './Secret';
 
-const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+export const when = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 export function ItemDetail({
   item,
