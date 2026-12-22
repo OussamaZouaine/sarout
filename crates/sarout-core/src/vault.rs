@@ -320,7 +320,10 @@ impl UnlockedVault {
         let mut rows = stmt.query([])?;
         // An error from next() is the database failing, not one row, so it still fails the listing.
         while let Some(r) = rows.next()? {
-            let id: String = r.get(0).unwrap_or_default();
+            // An id that isn't text gets a stand-in, so callers can still tell the rows apart.
+            let id: String = r
+                .get(0)
+                .unwrap_or_else(|_| format!("unknown-{}", listing.unreadable.len() + 1));
             let item = ItemRow::from_row_at(r, 1)
                 .map_err(Error::from)
                 .and_then(|row| self.decrypt(parse_uuid(&id)?, row));
@@ -745,8 +748,8 @@ mod tests {
     #[test]
     fn list_keeps_readable_items_and_reports_the_rest() {
         let mut f = fixture();
-        let [first, bad_nonce, bad_type, bad_suite, bad_id, last] =
-            ["first", "nonce", "type", "suite", "id", "last"]
+        let [first, bad_nonce, bad_type, bad_suite, bad_id, blob_id, last] =
+            ["first", "nonce", "type", "suite", "id", "blob", "last"]
                 .map(|title| f.vault.add_item(f.vault_id, &login(title, "pw")).unwrap());
         sql(
             &f,
@@ -754,7 +757,8 @@ mod tests {
                 "UPDATE items SET nonce = zeroblob(24) WHERE id = '{bad_nonce}';
                  UPDATE items SET revision = 'x' WHERE id = '{bad_type}';
                  UPDATE items SET suite = 99 WHERE id = '{bad_suite}';
-                 UPDATE items SET id = 'not-a-uuid' WHERE id = '{bad_id}';"
+                 UPDATE items SET id = 'not-a-uuid' WHERE id = '{bad_id}';
+                 UPDATE items SET id = x'00' WHERE id = '{blob_id}';"
             ),
         );
 
@@ -769,7 +773,8 @@ mod tests {
                 bad_nonce.to_string().as_str(),
                 bad_type.to_string().as_str(),
                 bad_suite.to_string().as_str(),
-                "not-a-uuid"
+                "not-a-uuid",
+                "unknown-5"
             ]
         );
         assert!(listing.unreadable.iter().all(|i| i.updated_at.is_some()));
