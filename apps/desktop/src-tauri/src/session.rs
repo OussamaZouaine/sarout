@@ -57,6 +57,12 @@ impl Session {
         self.state().vault.is_some()
     }
 
+    fn unlocked_epoch(&self) -> Result<u64, &'static str> {
+        let state = self.state();
+        state.vault.as_ref().ok_or("the vault is locked")?;
+        Ok(state.epoch)
+    }
+
     pub fn with<R, E: ToString>(
         &self,
         f: impl FnOnce(&mut UnlockedVault) -> Result<R, E>,
@@ -250,31 +256,58 @@ pub fn unlock(
     Ok((vault, kit))
 }
 
-/// Re-wraps the vault keys under `new`. Works on its own connection, so the open session is not held
-/// for the two KDF runs; its vault keys stay valid because only their wrapping changes.
+/// `field` names the input at fault, if one is.
+#[derive(Debug, Serialize)]
+pub struct ChangeError {
+    pub field: Option<&'static str>,
+    pub message: String,
+}
+
+impl<E: ToString> From<E> for ChangeError {
+    fn from(e: E) -> Self {
+        Self {
+            field: None,
+            message: e.to_string(),
+        }
+    }
+}
+
+/// Re-wraps the vault keys under `new`. Works on its own connection, so the session is not held for
+/// the two KDF runs; its vault keys stay valid because only their wrapping changes.
 pub fn change_password(
+    session: &Session,
     path: &Path,
     current: &str,
     new: &str,
     key_store: &dyn SecretKeyStore,
     kdf: KdfParams,
-) -> Result<(), String> {
-    check_master_password(new).map_err(|e| e.to_string())?;
-    let secret_key = key_store
-        .load()
-        .and_then(|key| key.ok_or(Error::MissingSecretKey))
-        .map_err(|e| e.to_string())?;
+) -> Result<(), ChangeError> {
+    let epoch = session.unlocked_epoch()?;
+    check_master_password(new).map_err(|e| ChangeError {
+        field: Some("new"),
+        message: e.to_string(),
+    })?;
+    let secret_key = key_store.load()?.ok_or(Error::MissingSecretKey)?;
     // Asked for even though the vault is open: someone at an unattended PC must not be able to
     // lock the owner out.
-    let mut vault = LockedVault::open(path)
-        .and_then(|locked| locked.unlock(current, &secret_key, &kdf))
+    let mut vault = LockedVault::open(path)?
+        .unlock(current, &secret_key, &kdf)
         .map_err(|e| match e {
-            Error::WrongCredentials => "the current master password is wrong".to_owned(),
-            e => e.to_string(),
+            Error::WrongCredentials => ChangeError {
+                field: Some("current"),
+                message: "the current master password is wrong".into(),
+            },
+            e => e.into(),
         })?;
-    vault
-        .change_password(new, &secret_key, kdf)
-        .map_err(|e| e.to_string())
+    let prepared = vault.prepare_password(new, &secret_key, kdf)?;
+    // A lock takes the window away, and the user would never learn that the password changed. So a
+    // lock before this point cancels the change; one after it waits for the write.
+    let state = session.state();
+    if state.epoch != epoch {
+        return Err("the vault was locked, so the master password was not changed".into());
+    }
+    vault.apply_password(prepared)?;
+    Ok(())
 }
 
 pub fn needs_secret_key(key_store: &dyn SecretKeyStore) -> bool {
@@ -586,13 +619,18 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("vault.db");
         let keys = MemoryKeyStore::default();
-        let (mut open, _) = create(&path, PASSWORD, &keys, FAST_KDF).unwrap();
+        let session = Session::default();
         let new = "a different passphrase";
-        let change =
-            |current: &str, new: &str| change_password(&path, current, new, &keys, FAST_KDF);
+        let change = |current: &str, new: &str| {
+            change_password(&session, &path, current, new, &keys, FAST_KDF)
+        };
+        let (vault, _) = create(&path, PASSWORD, &keys, FAST_KDF).unwrap();
+        assert!(change(PASSWORD, new).is_err(), "changed while locked");
+        session.begin_open().finish(vault).unwrap();
 
-        assert!(change("wrong horse battery", new).is_err());
-        assert!(change(PASSWORD, "short").is_err());
+        let wrong = change("wrong horse battery", new).unwrap_err();
+        assert_eq!(wrong.field, Some("current"));
+        assert_eq!(change(PASSWORD, "short").unwrap_err().field, Some("new"));
         assert!(unlock(&path, PASSWORD, &keys, FAST_KDF).is_ok());
 
         change(PASSWORD, new).unwrap();
@@ -600,12 +638,43 @@ mod tests {
         assert!(unlock(&path, PASSWORD, &keys, FAST_KDF).is_err());
         let mut note = sarout_core::Note::default();
         note.title = "saved after the change".into();
-        let id = save(&mut open, None, ItemData::Note(note)).unwrap();
+        let id = session
+            .with(|v| save(v, None, ItemData::Note(note)))
+            .unwrap();
         let (reopened, _) = unlock(&path, new, &keys, FAST_KDF).unwrap();
         assert_eq!(
             reopened.get_item(id).unwrap().data.title(),
             "saved after the change"
         );
+    }
+
+    /// Locks the session when the key is read, which is after the change has started.
+    struct LockingKeyStore<'a>(&'a MemoryKeyStore, &'a Session);
+
+    impl SecretKeyStore for LockingKeyStore<'_> {
+        fn load(&self) -> Result<Option<SecretKey>, Error> {
+            self.1.lock();
+            self.0.load()
+        }
+        fn save(&self, _: &SecretKey) -> Result<(), Error> {
+            unreachable!()
+        }
+    }
+
+    #[test]
+    fn a_lock_during_a_password_change_cancels_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.db");
+        let keys = MemoryKeyStore::default();
+        let (vault, _) = create(&path, PASSWORD, &keys, FAST_KDF).unwrap();
+        let session = Session::default();
+        session.begin_open().finish(vault).unwrap();
+
+        let locking = LockingKeyStore(&keys, &session);
+        let new = "a different passphrase";
+        assert!(change_password(&session, &path, PASSWORD, new, &locking, FAST_KDF).is_err());
+
+        assert!(unlock(&path, PASSWORD, &keys, FAST_KDF).is_ok());
     }
 
     #[test]

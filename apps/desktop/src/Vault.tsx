@@ -56,6 +56,7 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
   const [copied, setCopied] = useState<{ what: string; n: number } | null>(null);
   const [announce, setAnnounce] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const detailTitle = useRef<HTMLHeadingElement>(null);
@@ -221,7 +222,9 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
 
   let detail: ReactNode;
   if (mode.kind === 'settings') {
-    detail = <Settings onClose={closeSettings} />;
+    detail = (
+      <Settings onClose={closeSettings} busy={changingPassword} onBusy={setChangingPassword} />
+    );
   } else if (mode.kind !== 'view') {
     detail = (
       <ItemForm
@@ -331,7 +334,7 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
             ref={settingsButton}
             type="button"
             aria-pressed={mode.kind === 'settings'}
-            disabled={mode.kind === 'edit' || mode.kind === 'new'}
+            disabled={mode.kind === 'edit' || mode.kind === 'new' || changingPassword}
             onClick={() => {
               setError(null);
               setMode(mode.kind === 'settings' ? { kind: 'view' } : { kind: 'settings' });

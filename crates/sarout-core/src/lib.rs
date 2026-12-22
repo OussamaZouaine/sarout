@@ -22,4 +22,4 @@ pub use keystore::DpapiKeyStore;
 pub use keystore::{MemoryKeyStore, SecretKeyStore};
 pub use origin::{PagePolicy, Site};
 pub use secret_key::SecretKey;
-pub use vault::{LockedVault, UnlockedVault, default_vault_path};
+pub use vault::{LockedVault, NewPassword, UnlockedVault, default_vault_path};

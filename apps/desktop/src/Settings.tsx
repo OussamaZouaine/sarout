@@ -7,7 +7,16 @@ import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 
-export function Settings({ onClose }: { onClose: () => void }) {
+export function Settings({
+  onClose,
+  busy,
+  onBusy,
+}: {
+  onClose: () => void;
+  // While the password is changing, leaving would hide whether it worked.
+  busy: boolean;
+  onBusy: (busy: boolean) => void;
+}) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
 
@@ -22,31 +31,31 @@ export function Settings({ onClose }: { onClose: () => void }) {
         >
           Settings
         </h2>
-        <Button variant="outline" onClick={onClose}>
+        <Button variant="outline" onClick={onClose} disabled={busy}>
           Close
         </Button>
       </header>
-      <MasterPassword />
+      <MasterPassword busy={busy} setBusy={onBusy} />
     </article>
   );
 }
 
 type FieldName = 'current' | 'new' | 'repeat';
 
-function MasterPassword() {
+function MasterPassword({ busy, setBusy }: { busy: boolean; setBusy: (busy: boolean) => void }) {
   const [values, setValues] = useState({ current: '', new: '', repeat: '' });
-  const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
-  const [error, setError] = useState<{ field: FieldName; message: string } | null>(null);
+  const [error, setError] = useState<{ field: FieldName | null; message: string } | null>(null);
   const form = useRef<HTMLFormElement>(null);
 
   // Runs after `busy` clears too: the fields are disabled until then and can't take focus.
   useEffect(() => {
-    if (busy || !error) return;
-    const input = form.current?.querySelector<HTMLInputElement>(`#master-${error.field}`);
+    if (busy || !(error || done)) return;
+    const name = error?.field ?? 'current';
+    const input = form.current?.querySelector<HTMLInputElement>(`#master-${name}`);
     input?.focus();
     input?.select();
-  }, [busy, error]);
+  }, [busy, error, done]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -62,8 +71,10 @@ function MasterPassword() {
       setValues({ current: '', new: '', repeat: '' });
       setDone(true);
     } catch (e) {
-      const message = String(e);
-      setError({ field: message.includes('must be at least') ? 'new' : 'current', message });
+      // Mirrors `session::ChangeError`; Tauri itself rejects with a plain string.
+      setError(
+        typeof e === 'string' ? { field: null, message: e } : (e as { field: FieldName | null; message: string }),
+      );
     }
     setBusy(false);
   }

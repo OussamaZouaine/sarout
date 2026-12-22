@@ -112,14 +112,19 @@ async fn change_password(
     app: AppHandle,
     current: Zeroizing<String>,
     new: Zeroizing<String>,
-) -> Result<(), String> {
+) -> Result<(), session::ChangeError> {
     tauri::async_runtime::spawn_blocking(move || {
-        if !app.state::<Session>().is_unlocked() {
-            return Err("the vault is locked".into());
-        }
+        let session = app.state::<Session>();
         let path = default_vault_path().ok_or("APPDATA is not set")?;
-        let key_store = DpapiKeyStore::default_location().map_err(|e| e.to_string())?;
-        session::change_password(&path, &current, &new, &key_store, KdfParams::DEFAULT)
+        let key_store = DpapiKeyStore::default_location()?;
+        session::change_password(
+            &session,
+            &path,
+            &current,
+            &new,
+            &key_store,
+            KdfParams::DEFAULT,
+        )
     })
     .await
     .map_err(|e| format!("changing the master password failed: {e}"))?
