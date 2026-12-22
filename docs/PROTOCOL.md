@@ -70,3 +70,14 @@ The app creates the pipe with "first instance" set, so it fails rather than join
 ### What this does not stop
 
 Any program running as the same user can start the real `sarout-host.exe` and write to its stdin, so the client path check is a filter, not a boundary. Such malware is outside the threat model ([PLAN.md section 2](PLAN.md#2-threat-model)). Which extensions may start the host is set by the browser's native messaging manifest.
+
+## Registration
+
+The browser finds the host through a per-user registry key that names a manifest file. The manifests are in `installer/` and are installed next to `sarout-host.exe`; the installer (`installer/hooks.nsh`) writes the keys and the uninstaller removes them.
+
+| Browser | Key under `HKCU\Software` | Only extension allowed |
+|---|---|---|
+| Chrome | `Google\Chrome\NativeMessagingHosts\com.sarout.host` | the ID of `CHROME_KEY` in `apps/extension/identity.ts` |
+| Firefox | `Mozilla\NativeMessagingHosts\com.sarout.host` | `FIREFOX_ID` in the same file |
+
+`CHROME_KEY` is a public key, and it gives builds loaded from disk a fixed ID. The private half is not in the repository: whoever holds it can sign a packaged extension that the host accepts. If the Chrome Web Store assigns another ID, add it to `allowed_origins`.

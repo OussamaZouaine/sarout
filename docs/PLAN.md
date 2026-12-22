@@ -175,7 +175,7 @@ Types for v1: `login`, `note`. Later: `card`, `identity`.
 
 Every request carries an `id`; responses echo it. If the vault is locked, the response is `{error: "locked"}` and the extension shows "Unlock Sarout". `url` is always filled in by the background script from the sending frame.
 
-**Windows registration** (`installer/`):
+**Windows registration** (`installer/`, details in [PROTOCOL.md](PROTOCOL.md#registration)):
 - Chrome: `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.sarout.host` → manifest with `allowed_origins: ["chrome-extension://<id>/"]`
 - Firefox: `HKCU\Software\Mozilla\NativeMessagingHosts\com.sarout.host` → manifest with `allowed_extensions: ["<gecko id>"]`
 
