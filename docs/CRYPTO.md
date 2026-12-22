@@ -55,6 +55,10 @@ AAD and HKDF inputs are concatenations (`||`) of fixed-width fields, so no input
 
 Re-derive the KEK and unwrap every vault key. If authentication fails, the password or Secret Key is wrong: return `WrongCredentials`. Don't store a separate password verifier.
 
+## Backup and restore
+
+A backup is a complete vault file (`VACUUM INTO`), so it holds the same ciphertext, wrapped keys and `meta` as the vault, and never the Secret Key. It opens with that Secret Key and the master password in use when it was made. Restoring puts a checked copy in place, only when no vault exists, and is refused if a stored Secret Key has another id. This changes no format.
+
 ## Recovery on a new device or account
 
 Allowed only when `secret.key` is missing or DPAPI can't decrypt it (restored vault, another Windows account). The user types the kit string and the master password, and unlock runs as above. The key is stored only if the unlock succeeds and no lock arrived meanwhile. An undecryptable `secret.key` is renamed to `secret.key.old` (never overwritten or deleted) right before the new one is stored. This changes no format.
