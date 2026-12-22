@@ -25,15 +25,20 @@ export function findFields() {
   return pick(displayed());
 }
 
+// Together they stay under the time one click is good for (fillLogin's limit).
+const MAX_TRIES = 10;
+const ON_SCREEN_MS = 300;
+
 /** Like `findFields`, but passes over the fields that something hides. Scrolls the page. */
-export async function findReachableFields() {
+export async function findReachableFields(): Promise<ReturnType<typeof findFields>> {
   let inputs = displayed();
-  for (;;) {
+  for (let i = 0; i < MAX_TRIES; i++) {
     const picked = pick(inputs);
     const hidden = await firstUnreachable([picked.username, picked.password]);
     if (!hidden) return picked;
     inputs = inputs.filter((i) => i !== hidden);
   }
+  return {};
 }
 
 async function firstUnreachable(fields: (HTMLInputElement | undefined)[]) {
@@ -53,18 +58,25 @@ export function isDisplayed(input: HTMLInputElement) {
   );
 }
 
-/** Scrolls to the field, then checks that nothing hides it. */
 async function isReachable(input: HTMLInputElement) {
   input.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
   const { left, top, width, height } = input.getBoundingClientRect();
   const hit = document.elementFromPoint(left + width / 2, top + height / 2);
-  if (hit !== input) return false;
+  // A floating label may sit on its own field.
+  if (hit !== input && hit?.closest('label')?.control !== input) return false;
   // Measured against the tab's viewport, so it also covers a frame that is itself off-screen.
   return new Promise<boolean>((resolve) => {
-    const observer = new IntersectionObserver(([entry]) => {
+    const settle = (visible: boolean) => {
       observer.disconnect();
-      resolve((entry?.intersectionRatio ?? 0) >= 0.5);
-    });
+      resolve(visible);
+    };
+    // Not decided on the first report: the page around a frame scrolls in another process, a
+    // moment later.
+    const observer = new IntersectionObserver(
+      (entries) => entries.some((e) => e.intersectionRatio >= 0.5) && settle(true),
+      { threshold: 0.5 },
+    );
     observer.observe(input);
+    setTimeout(settle, ON_SCREEN_MS, false);
   });
 }
