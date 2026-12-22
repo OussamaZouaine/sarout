@@ -11,11 +11,14 @@ export async function listLogins(
   url: string | undefined,
   ask: (request: object) => Promise<unknown>,
 ): Promise<Answer> {
-  const site = URL.parse(url ?? '')?.hostname ?? '';
+  const page = URL.parse(url ?? '');
+  const site = page?.hostname ?? '';
   let reply: unknown;
   try {
+    // Only the origin: matching needs no more, paths can carry tokens, and a URL over the
+    // request limit would make the host exit.
     // Asked even without a URL (browser pages hide theirs), so a missing app is still reported.
-    reply = await ask({ id: 1, type: 'list_logins', url: url ?? '' });
+    reply = await ask({ id: 1, type: 'list_logins', url: page?.origin ?? '' });
   } catch (e) {
     console.error('could not reach the Sarout host:', e);
     return { site, error: 'no_host' };

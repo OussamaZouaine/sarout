@@ -4,7 +4,7 @@ import { listLogins } from './logins';
 
 const github = { item_id: 'a', title: 'GitHub', username: 'example-user' };
 
-test('asks for the logins of the given page', async () => {
+test('asks for the logins of the page, by its origin only', async () => {
   const ask = vi.fn().mockResolvedValue({ id: 1, result: [github] });
 
   const answer = await listLogins('https://gist.github.com/login?next=1', ask);
@@ -12,7 +12,7 @@ test('asks for the logins of the given page', async () => {
   expect(ask).toHaveBeenCalledExactlyOnceWith({
     id: 1,
     type: 'list_logins',
-    url: 'https://gist.github.com/login?next=1',
+    url: 'https://gist.github.com',
   });
   expect(answer).toEqual({ site: 'gist.github.com', logins: [github] });
 });
