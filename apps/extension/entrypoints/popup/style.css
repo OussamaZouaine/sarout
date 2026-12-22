@@ -3,6 +3,8 @@
   color-scheme: light dark;
   --background: light-dark(oklch(1 0 0), oklch(0.17 0 0));
   --foreground: light-dark(oklch(0.2 0 0), oklch(0.95 0 0));
+  --primary: light-dark(#2540d8, oklch(0.68 0.16 268));
+  --muted: light-dark(oklch(0.945 0 0), oklch(0.26 0 0));
   --muted-foreground: light-dark(oklch(0.5 0 0), oklch(0.72 0 0));
 }
 
@@ -50,17 +52,42 @@ ul {
 }
 
 .logins {
-  margin-top: 12px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+  margin: 4px -8px 0;
   list-style: none;
 }
 
+.logins + .site {
+  margin-top: 16px;
+}
+
 .login {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.login:hover,
+.login:focus-visible {
+  background: var(--muted);
+}
+
+.login:focus-visible {
+  outline: 2px solid var(--primary);
+}
+
+.action {
+  margin-inline-start: auto;
+  color: var(--primary);
+  font-weight: 500;
 }
 
 .tile {

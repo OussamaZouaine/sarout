@@ -7,14 +7,17 @@ export default defineConfig({
   manifest: ({ browser }) => ({
     name: 'Sarout',
     description: 'Fill logins and generate passwords from your local Sarout vault.',
-    permissions: ['nativeMessaging', 'activeTab'],
-    // 126 is the first version of both with URL.parse.
+    permissions: ['nativeMessaging', 'activeTab', 'scripting'],
+    // Login forms in frames from other sites: activeTab covers only the tab's own origin.
+    host_permissions: ['https://*/*'],
+    // Chrome 126 is the first with URL.parse. Firefox 127 is the first to grant host_permissions
+    // at install.
     ...(browser === 'firefox'
       ? {
           browser_specific_settings: {
             gecko: {
               id: FIREFOX_ID,
-              strict_min_version: '126.0',
+              strict_min_version: '127.0',
               data_collection_permissions: { required: ['none'] },
             },
           },
