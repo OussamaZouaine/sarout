@@ -178,6 +178,32 @@ impl LockedVault {
         &self.path
     }
 
+    /// Writes a copy of the vault file to `dest`, replacing a file already there. Everything in it
+    /// stays encrypted as it is here: opening it needs the current password and the Secret Key.
+    // On the locked type because it needs no keys: a slow disk then never holds up a lock.
+    pub fn backup_to(&self, dest: &Path) -> Result<()> {
+        if let (Ok(a), Ok(b)) = (dest.canonicalize(), self.path.canonicalize())
+            && a == b
+        {
+            return Err(Error::BackupOverVault);
+        }
+        // Written next to `dest` and moved over it last, so a failure (a full USB stick) keeps the
+        // previous backup.
+        let tmp = tempfile::Builder::new()
+            .prefix(".sarout-backup-")
+            .tempfile_in(parent_dir(dest))?
+            .into_temp_path();
+        let target = tmp.to_str().ok_or(Error::UnsupportedFormat)?;
+        // Not a file copy: this reads one consistent state and leaves out remains of deleted rows.
+        connect(&self.path)?.execute("VACUUM INTO ?1", [target])?;
+        // VACUUM INTO does not flush its output to the disk.
+        std::fs::File::options()
+            .write(true)
+            .open(&tmp)?
+            .sync_all()?;
+        tmp.persist(dest).map_err(|e| Error::Io(e.error))
+    }
+
     /// Puts a copy of `backup` at `path`, which must not exist yet. With `secret_key`, refuses a
     /// backup made under another one, which that key could never open.
     pub fn restore(
@@ -188,6 +214,11 @@ impl LockedVault {
         if path.exists() {
             return Err(Error::AlreadyExists);
         }
+        // Looked at first so that picking some huge unrelated file fails before it is copied.
+        let source = Connection::open_with_flags(backup, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|_| Error::UnsupportedFormat)?;
+        read_meta(&source)?;
+        drop(source);
         let dir = parent_dir(path);
         std::fs::create_dir_all(dir)?;
         let mut tmp = tempfile::Builder::new()
@@ -288,31 +319,6 @@ impl LockedVault {
 impl UnlockedVault {
     pub fn lock(self) -> LockedVault {
         LockedVault { path: self.path }
-    }
-
-    /// Writes a copy of the vault file to `dest`, replacing a file already there. Everything in it
-    /// stays encrypted as it is here: opening it needs the current password and the Secret Key.
-    pub fn backup_to(&self, dest: &Path) -> Result<()> {
-        if let (Ok(a), Ok(b)) = (dest.canonicalize(), self.path.canonicalize())
-            && a == b
-        {
-            return Err(Error::BackupOverVault);
-        }
-        // Written next to `dest` and moved over it last, so a failure (a full USB stick) keeps the
-        // previous backup.
-        let tmp = tempfile::Builder::new()
-            .prefix(".sarout-backup-")
-            .tempfile_in(parent_dir(dest))?
-            .into_temp_path();
-        let target = tmp.to_str().ok_or(Error::UnsupportedFormat)?;
-        // Not a file copy: this reads one consistent state and leaves out remains of deleted rows.
-        self.conn.execute("VACUUM INTO ?1", [target])?;
-        // VACUUM INTO does not flush its output to the disk.
-        std::fs::File::options()
-            .write(true)
-            .open(&tmp)?
-            .sync_all()?;
-        tmp.persist(dest).map_err(|e| Error::Io(e.error))
     }
 
     /// The vaults in this file as `(id, name)`, oldest first.
@@ -581,6 +587,21 @@ fn parent_dir(path: &Path) -> &Path {
 }
 
 fn persist_new(tmp: tempfile::TempPath, path: &Path) -> Result<()> {
+    if path.exists() {
+        return Err(Error::AlreadyExists);
+    }
+    // A crash can leave the journal of a vault that is gone now. SQLite would replay it into the new
+    // file and corrupt it. Moved, not deleted: the old vault may be recoverable with it.
+    for suffix in ["-journal", "-wal", "-shm"] {
+        let mut stray = path.as_os_str().to_owned();
+        stray.push(suffix);
+        let mut aside = stray.clone();
+        aside.push(format!(".old-{}", now_ms()));
+        match std::fs::rename(&stray, &aside) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        }
+    }
     tmp.persist_noclobber(path).map_err(|e| {
         if e.error.kind() == std::io::ErrorKind::AlreadyExists {
             Error::AlreadyExists
@@ -756,6 +777,10 @@ mod tests {
         note.title = title.into();
         note.notes = "fake note".into();
         ItemData::Note(note)
+    }
+
+    fn locked(f: &Fixture) -> LockedVault {
+        LockedVault::open(&f.path).unwrap()
     }
 
     fn reopen(f: &Fixture) -> Result<UnlockedVault> {
@@ -1135,7 +1160,7 @@ mod tests {
         let backup = dir.path().join("backup.db");
         std::fs::write(&backup, b"an older backup").unwrap();
 
-        f.vault.backup_to(&backup).unwrap();
+        locked(&f).backup_to(&backup).unwrap();
         let later = f.vault.add_item(f.vault_id, &login("B", "pw")).unwrap();
 
         let restored = dir.path().join("Sarout").join("vault.db");
@@ -1150,10 +1175,51 @@ mod tests {
     }
 
     #[test]
+    fn a_journal_left_by_a_crash_does_not_corrupt_a_restored_vault() {
+        let mut f = fixture();
+        let a = f.vault.add_item(f.vault_id, &login("A", "pw")).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let backup = dir.path().join("backup.db");
+        locked(&f).backup_to(&backup).unwrap();
+
+        // A hot journal, as a crash in the middle of a write leaves it: copied while a transaction
+        // that has already spilled to the file is open.
+        let path = dir.path().join("vault.db");
+        sql(
+            &f,
+            "PRAGMA cache_size = 1; PRAGMA cache_spill = 1; BEGIN;
+             CREATE TABLE filler (x BLOB);
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 200)
+             INSERT INTO filler SELECT randomblob(2000) FROM n;
+             UPDATE items SET updated_at = 1; UPDATE meta SET created_at = 1;",
+        );
+        let journal = f.path.with_file_name("vault.db-journal");
+        let stray = dir.path().join("vault.db-journal");
+        std::fs::copy(journal, &stray).unwrap();
+        assert!(std::fs::metadata(&stray).unwrap().len() > 512);
+        sql(&f, "ROLLBACK");
+
+        let vault = LockedVault::restore(&backup, &path, None)
+            .unwrap()
+            .unlock(PASSWORD, &f.secret_key, &TEST_KDF)
+            .unwrap();
+        assert_eq!(vault.get_item(a).unwrap().data, login("A", "pw"));
+        assert!(!stray.exists());
+        let kept = std::fs::read_dir(dir.path())
+            .unwrap()
+            .filter(|e| {
+                let name = e.as_ref().unwrap().file_name();
+                name.to_string_lossy().starts_with("vault.db-journal.old-")
+            })
+            .count();
+        assert_eq!(kept, 1);
+    }
+
+    #[test]
     fn a_backup_never_replaces_the_vault_itself() {
         let f = fixture();
         assert!(matches!(
-            f.vault.backup_to(&f.path),
+            locked(&f).backup_to(&f.path),
             Err(Error::BackupOverVault)
         ));
         assert!(reopen(&f).is_ok());
@@ -1164,7 +1230,7 @@ mod tests {
         let f = fixture();
         let dir = tempfile::tempdir().unwrap();
         let backup = dir.path().join("backup.db");
-        f.vault.backup_to(&backup).unwrap();
+        locked(&f).backup_to(&backup).unwrap();
         let target = dir.path().join("new").join("vault.db");
 
         let other = SecretKey::generate().unwrap();
@@ -1184,7 +1250,8 @@ mod tests {
         assert!(!target.exists());
         assert_eq!(
             std::fs::read_dir(target.parent().unwrap()).unwrap().count(),
-            0
+            0,
+            "temp files left behind"
         );
 
         assert!(matches!(
