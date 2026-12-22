@@ -1,6 +1,6 @@
 # Sarout origin matching spec
 
-This decides which saved logins a page may see. It runs in the Rust core (`crates/sarout-core/src/origin.rs`), never in the extension, and the page URL always comes from the browser (`sender.url` / `sender.origin`), never from a content script ([PLAN.md section 3](PLAN.md#3-security-rules-apply-in-every-phase), rules 5 and 6).
+This decides which saved logins a page may see. It runs in the Rust core (`crates/sarout-core/src/origin.rs`), never in the extension, and the page URL always comes from the browser (`sender.origin`, or the tab's address for the popup's list), never from a content script ([PLAN.md section 3](PLAN.md#3-security-rules-apply-in-every-phase), rules 5 and 6).
 
 ## Site
 
