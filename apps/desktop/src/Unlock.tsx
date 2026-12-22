@@ -7,7 +7,7 @@ import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { GateHeader } from './Gate';
-import { KHATAM_OPEN_MS, type KhatamState, prefersReducedMotion } from './Khatam';
+import { checkDrawn } from './Logo';
 
 export function Unlock({
   notice,
@@ -17,12 +17,11 @@ export function Unlock({
   onUnlocked: (kit: string | null) => void;
 }) {
   const [password, setPassword] = useState('');
-  const [khatam, setKhatam] = useState<KhatamState>('still');
-  const [shake, setShake] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const passwordInput = useRef<HTMLInputElement>(null);
   const refocusPassword = useRef(false);
-  const busy = khatam !== 'still';
 
   // Disabling the field while unlocking drops focus to <body>, so a failed attempt puts it back
   // once the field is enabled again.
@@ -37,21 +36,19 @@ export function Unlock({
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError(null);
-    setKhatam('turning');
+    setBusy(true);
     let kit: string | null;
     try {
       kit = await invoke<string | null>('unlock', { password });
     } catch (e) {
       setError(String(e));
-      setShake((n) => n + 1);
       refocusPassword.current = true;
-      setKhatam('still');
+      setBusy(false);
       return;
     }
     setPassword('');
-    setKhatam('open');
-    // Let the key finish turning before the vault replaces this screen.
-    if (!prefersReducedMotion()) await new Promise((r) => setTimeout(r, KHATAM_OPEN_MS));
+    setOpen(true);
+    await checkDrawn();
     onUnlocked(kit);
   }
 
@@ -61,8 +58,7 @@ export function Unlock({
         id="unlock-title"
         title="Unlock your vault"
         description={notice ? `${notice} Enter your master password.` : 'Enter your master password.'}
-        khatam={khatam}
-        shake={shake}
+        keyState={open ? 'open' : error ? 'wrong' : 'idle'}
       />
       <form aria-labelledby="unlock-title" onSubmit={submit}>
         <FieldGroup>
@@ -71,6 +67,7 @@ export function Unlock({
             <Input
               ref={passwordInput}
               id="password"
+              className={error ? 'shake' : undefined}
               type="password"
               autoFocus
               autoComplete="current-password"
@@ -88,8 +85,8 @@ export function Unlock({
             </Alert>
           )}
           <Button type="submit" size="lg" className="w-full" disabled={busy}>
-            {khatam === 'turning' && <Spinner data-icon="inline-start" aria-hidden />}
-            {khatam === 'turning' ? 'Unlocking…' : 'Unlock'}
+            {busy && <Spinner data-icon="inline-start" aria-hidden />}
+            {busy ? 'Unlocking…' : 'Unlock'}
           </Button>
         </FieldGroup>
       </form>

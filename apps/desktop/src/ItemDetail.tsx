@@ -58,7 +58,7 @@ export function ItemDetail({
             id="detail-title"
             ref={titleRef}
             tabIndex={-1}
-            className="truncate font-heading text-xl font-semibold outline-none"
+            className="truncate font-heading text-2xl font-semibold tracking-tight outline-none"
           >
             {title}
           </h2>
@@ -76,7 +76,7 @@ export function ItemDetail({
         // The vault's error alert says why.
         failed ? null : <Spinner aria-label="Loading the item" />
       ) : (
-        <dl className="divide-y rounded-2xl border bg-card">
+        <dl className="divide-y rounded-3xl border bg-card">
           {login && (
             <>
               <Row label="Username">
@@ -161,9 +161,9 @@ export function ItemDetail({
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-14 flex-col justify-center gap-0.5 px-4 py-2">
+    <div className="flex min-h-14 flex-col justify-center gap-0.5 px-4 py-2.5">
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="flex min-w-0 items-center gap-2 text-sm">{children}</dd>
+      <dd className="flex min-w-0 items-center gap-2 text-base">{children}</dd>
     </div>
   );
 }

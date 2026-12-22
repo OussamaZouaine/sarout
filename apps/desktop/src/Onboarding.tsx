@@ -67,7 +67,6 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
         step="Step 1 of 2"
         title="Create your vault"
         description="Your master password unlocks Sarout. Nobody can reset it, so pick one you'll remember."
-        khatam={creating ? 'turning' : 'still'}
       />
       <form aria-labelledby="create-title" onSubmit={submit}>
         <FieldGroup>

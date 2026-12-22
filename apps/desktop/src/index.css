@@ -46,46 +46,47 @@
     --color-card: var(--card);
     --color-foreground: var(--foreground);
     --color-background: var(--background);
-    --radius-sm: calc(var(--radius) * 0.6);
-    --radius-md: calc(var(--radius) * 0.8);
+    /* Flat up to 2xl on purpose: the preset gives controls 2xl, which would make them pills. 3xl is for cards. */
+    --radius-sm: calc(var(--radius) * 0.5);
+    --radius-md: calc(var(--radius) * 0.75);
     --radius-lg: var(--radius);
-    --radius-xl: calc(var(--radius) * 1.4);
-    --radius-2xl: calc(var(--radius) * 1.8);
-    --radius-3xl: calc(var(--radius) * 2.2);
-    --radius-4xl: calc(var(--radius) * 2.6);
+    --radius-xl: var(--radius);
+    --radius-2xl: var(--radius);
+    --radius-3xl: calc(var(--radius) * 1.5);
+    --radius-4xl: calc(var(--radius) * 2);
 }
 
 :root {
     color-scheme: light;
-    /* Cool plaster ground, ink text, Majorelle-blue primary. */
-    --background: oklch(0.975 0.005 275);
-    --foreground: oklch(0.2 0.03 275);
+    /* Neutral frame: blue is only for the primary action, focus and digits, so item tiles carry the colour. */
+    --background: oklch(1 0 0);
+    --foreground: oklch(0.2 0 0);
     --card: oklch(1 0 0);
-    --card-foreground: oklch(0.2 0.03 275);
+    --card-foreground: oklch(0.2 0 0);
     --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.2 0.03 275);
-    --primary: oklch(0.49 0.2 272);
-    --primary-foreground: oklch(0.985 0.005 275);
-    --secondary: oklch(0.945 0.012 275);
-    --secondary-foreground: oklch(0.25 0.04 275);
-    --muted: oklch(0.945 0.012 275);
-    --muted-foreground: oklch(0.5 0.03 275);
-    --accent: oklch(0.935 0.03 272);
-    --accent-foreground: oklch(0.32 0.12 272);
+    --popover-foreground: oklch(0.2 0 0);
+    --primary: #2540d8;
+    --primary-foreground: oklch(0.985 0 0);
+    --secondary: oklch(0.945 0 0);
+    --secondary-foreground: oklch(0.25 0 0);
+    --muted: oklch(0.945 0 0);
+    --muted-foreground: oklch(0.5 0 0);
+    --accent: oklch(0.93 0 0);
+    --accent-foreground: oklch(0.2 0 0);
     --destructive: oklch(0.55 0.22 27);
-    --border: oklch(0.9 0.012 275);
-    --input: oklch(0.87 0.016 275);
-    --ring: oklch(0.49 0.2 272);
-    --pane: oklch(0.96 0.008 275);
+    --border: oklch(0.91 0 0);
+    --input: oklch(0.87 0 0);
+    --ring: #2540d8;
+    --pane: oklch(0.97 0 0);
     --brass: oklch(0.6 0.12 75);
-    --digit: oklch(0.49 0.2 272);
+    --digit: #2540d8;
     --symbol: oklch(0.55 0.14 55);
     --chart-1: oklch(0.87 0 0);
     --chart-2: oklch(0.556 0 0);
     --chart-3: oklch(0.439 0 0);
     --chart-4: oklch(0.371 0 0);
     --chart-5: oklch(0.269 0 0);
-    --radius: 0.625rem;
+    --radius: 0.5rem;
     --sidebar: var(--pane);
     --sidebar-foreground: var(--foreground);
     --sidebar-primary: var(--primary);
@@ -99,25 +100,25 @@
 .dark {
     /* Native WebView2 parts (password reveal, scrollbars, autofill) follow this, not the CSS variables. */
     color-scheme: dark;
-    --background: oklch(0.17 0.025 272);
-    --foreground: oklch(0.95 0.01 275);
-    --card: oklch(0.21 0.03 272);
-    --card-foreground: oklch(0.95 0.01 275);
-    --popover: oklch(0.23 0.03 272);
-    --popover-foreground: oklch(0.95 0.01 275);
-    --primary: oklch(0.66 0.17 272);
-    --primary-foreground: oklch(0.15 0.03 272);
-    --secondary: oklch(0.26 0.03 272);
-    --secondary-foreground: oklch(0.95 0.01 275);
-    --muted: oklch(0.26 0.03 272);
-    --muted-foreground: oklch(0.72 0.03 275);
-    --accent: oklch(0.3 0.06 272);
-    --accent-foreground: oklch(0.95 0.01 275);
+    --background: oklch(0.17 0 0);
+    --foreground: oklch(0.95 0 0);
+    --card: oklch(0.21 0 0);
+    --card-foreground: oklch(0.95 0 0);
+    --popover: oklch(0.23 0 0);
+    --popover-foreground: oklch(0.95 0 0);
+    --primary: oklch(0.68 0.16 268);
+    --primary-foreground: oklch(0.15 0 0);
+    --secondary: oklch(0.26 0 0);
+    --secondary-foreground: oklch(0.95 0 0);
+    --muted: oklch(0.26 0 0);
+    --muted-foreground: oklch(0.72 0 0);
+    --accent: oklch(0.3 0 0);
+    --accent-foreground: oklch(0.95 0 0);
     --destructive: oklch(0.7 0.19 22);
     --border: oklch(1 0 0 / 9%);
     --input: oklch(1 0 0 / 14%);
-    --ring: oklch(0.66 0.17 272);
-    --pane: oklch(0.19 0.028 272);
+    --ring: oklch(0.68 0.16 268);
+    --pane: oklch(0.19 0 0);
     --brass: oklch(0.78 0.12 80);
     --digit: oklch(0.76 0.14 272);
     --symbol: oklch(0.8 0.14 75);
@@ -128,44 +129,52 @@
     --chart-5: oklch(0.269 0 0);
 }
 
-/* The squares and the group turn about their own centre; `rotate` stacks on the static 45deg transform. */
-.khatam :is(g, rect) {
-    transform-box: fill-box;
+.app-icon-key {
     transform-origin: center;
 }
-.khatam-b {
-    transform: rotate(45deg);
+/* Accepted: the key gives way to a check, like the copy buttons. CHECK_MS in Logo.tsx waits for both. */
+[data-state="open"] > .app-icon-key {
+    animation: key-out 140ms ease-in forwards;
 }
-/* A square repeats every 90deg, so a 90deg loop is seamless. */
-.khatam[data-state="turning"] .khatam-a {
-    animation: khatam-spin 2.4s linear infinite;
+/* Shown only by its animation, so with reduced motion the key simply stays. */
+.app-icon-check {
+    opacity: 0;
+    stroke-dasharray: 1;
 }
-.khatam[data-state="turning"] .khatam-b {
-    animation: khatam-spin 2.4s linear infinite reverse;
+[data-state="open"] > .app-icon-check {
+    animation: check-draw 230ms 120ms cubic-bezier(0.3, 0, 0, 1) forwards;
 }
-.khatam[data-state="open"] .khatam-turn {
-    animation: khatam-spin 450ms cubic-bezier(0.2, 0, 0, 1) forwards;
+/* The lock refuses: the key jiggles while the field shakes. Each attempt clears the error, which restarts both. */
+[data-state="wrong"] > .app-icon-key {
+    animation: key-jiggle 300ms ease-out;
 }
-.khatam[data-state="open"] .khatam-b {
-    animation: khatam-fold 450ms cubic-bezier(0.2, 0, 0, 1) forwards;
+.shake {
+    animation: shake 300ms ease-out;
 }
-.khatam[data-shake][data-state="still"] .khatam-turn {
-    animation: khatam-shake 320ms ease-out;
+.vault-in {
+    animation: vault-in 150ms ease-out;
 }
-@keyframes khatam-spin {
-    to { rotate: 90deg; }
+@keyframes key-out {
+    to { scale: 0.6; opacity: 0; }
 }
-@keyframes khatam-fold {
-    to { rotate: -45deg; }
+@keyframes check-draw {
+    from { opacity: 1; stroke-dashoffset: 1; }
+    to { opacity: 1; stroke-dashoffset: 0; }
 }
-@keyframes khatam-shake {
-    20% { rotate: -9deg; }
-    45% { rotate: 7deg; }
-    70% { rotate: -4deg; }
-    90% { rotate: 2deg; }
+@keyframes key-jiggle {
+    20% { rotate: 14deg; }
+    45% { rotate: -10deg; }
+    70% { rotate: 6deg; }
+    90% { rotate: -2deg; }
 }
-@keyframes khatam-pulse {
-    to { opacity: 0.4; }
+@keyframes shake {
+    20% { translate: -5px 0; }
+    45% { translate: 4px 0; }
+    70% { translate: -2px 0; }
+    90% { translate: 1px 0; }
+}
+@keyframes vault-in {
+    from { opacity: 0; }
 }
 
 .pop-in {
@@ -180,23 +189,24 @@
 @keyframes toast-in {
     from { translate: 0 8px; opacity: 0; }
 }
-/* Runs for the whole clipboard timeout, so the bar empties when the backend clears the clipboard. */
+/* Runs for the whole clipboard timeout, so the ring empties when the backend clears the clipboard. */
 .drain {
-    transform-origin: left;
+    stroke-dasharray: 1;
     animation: drain 30s linear forwards;
 }
 @keyframes drain {
-    to { scale: 0 1; }
+    to { stroke-dashoffset: 1; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .khatam :is(g, rect),
+    .app-icon-key,
+    .app-icon-check,
+    .shake,
+    .vault-in,
+    [role="menu"],
     .pop-in,
     .toast-in {
         animation: none !important;
-    }
-    .khatam[data-state="turning"] {
-        animation: khatam-pulse 0.8s ease-in-out infinite alternate;
     }
 }
 
