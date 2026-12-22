@@ -19,6 +19,7 @@ pub enum Reason {
     Suspend,
     Tray,
     Closed,
+    Browser,
 }
 
 /// Why the last lock happened (`None`: the user asked from the window), for the new window to show.
