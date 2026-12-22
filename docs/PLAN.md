@@ -41,8 +41,8 @@ This file is the plan for building it. Work through the phases in order. Each ph
 2. **Never log secrets:** no passwords, keys, item plaintext or Secret Key in logs, errors, panics or `Debug` output. Wrap secrets in `secrecy::SecretBox` / `Zeroizing`.
 3. **Zeroize** keys and decrypted items on lock, on drop and on app exit.
 4. **All randomness from the OS CSPRNG** (`rand::rngs::OsRng` / `getrandom`). Use a fresh 24-byte nonce for every encryption.
-5. **The extension never gets the vault key**, and never gets passwords for any origin except the tab's own.
-6. **Origin comes from the browser** (`sender.tab.url` / `sender.origin` in the background script), never from content-script messages. Matching uses eTLD+1 via the Public Suffix List and happens in the Rust core (rules in [ORIGIN.md](ORIGIN.md)).
+5. **The extension never gets the vault key**, and never gets passwords for any origin except the one of the frame being filled.
+6. **Origin comes from the browser** (`sender.url` / `sender.origin` in the background script), never from content-script messages. Matching uses eTLD+1 via the Public Suffix List and happens in the Rust core (rules in [ORIGIN.md](ORIGIN.md)).
 7. **No autofill without a user gesture.** Never fill hidden or invisible fields.
 8. **Fail closed:** any decryption or authentication error = refuse. Don't fall back.
 9. **No localhost HTTP/WebSocket servers.**
@@ -162,7 +162,7 @@ Types for v1: `login`, `note`. Later: `card`, `identity`.
 - The ACL allows only the current user.
 - The desktop app checks that the client process path is the installed `sarout-host.exe` (`GetNamedPipeClientProcessId` → `QueryFullProcessImageNameW`).
 
-**Requests** (extension → app; the host only forwards):
+**Requests** (extension → app; the host only forwards). The full spec is [PROTOCOL.md](PROTOCOL.md):
 
 | type | payload | response |
 |---|---|---|
@@ -173,7 +173,7 @@ Types for v1: `login`, `note`. Later: `card`, `identity`.
 | `generate` | `{length?, classes?, passphrase?, max_length?}` | `{password}` |
 | `lock` | – | `{ok}` |
 
-Every request carries an `id`; responses echo it. If the vault is locked, the response is `{error: "locked"}` and the extension shows "Unlock Sarout". `url` is always filled in by the background script from the sender tab.
+Every request carries an `id`; responses echo it. If the vault is locked, the response is `{error: "locked"}` and the extension shows "Unlock Sarout". `url` is always filled in by the background script from the sending frame.
 
 **Windows registration** (`installer/`):
 - Chrome: `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.sarout.host` → manifest with `allowed_origins: ["chrome-extension://<id>/"]`
