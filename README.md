@@ -41,6 +41,8 @@ pnpm --filter sarout-extension build:firefox  # Firefox
 pnpm --filter sarout-desktop tauri build      # Windows installer, in target/release/bundle/nsis
 ```
 
+The installer connects the browsers to the app. To use a debug build instead, run `powershell -ExecutionPolicy Bypass -File installer/register-dev.ps1` after `cargo build --workspace`; `-Undo` gives the browsers back to the installed app.
+
 ### Development CLI
 
 The `sarout` CLI keeps the vault in `%APPDATA%\Sarout\vault.db` (`--vault PATH` to change it) and the Secret Key next to it, protected with DPAPI. There is no session: every command asks for the master password. Build it in release mode, because Argon2 is slow in debug builds.
