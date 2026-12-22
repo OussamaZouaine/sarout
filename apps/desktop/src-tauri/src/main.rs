@@ -14,8 +14,8 @@ use std::sync::atomic::Ordering;
 use autolock::{LastLock, TypedKey};
 use clipboard::Clipboard;
 use sarout_core::{
-    DpapiKeyStore, GeneratorOptions, ItemData, KdfParams, UnlockedVault, default_vault_path,
-    generate,
+    DpapiKeyStore, GeneratorOptions, ItemData, KdfParams, LockedVault, UnlockedVault,
+    default_vault_path, generate,
 };
 use session::Session;
 use tauri::{AppHandle, Manager, RunEvent, State, WebviewWindow, WindowEvent};
@@ -143,7 +143,15 @@ async fn save_backup(
         let Some(dest) = dialog::save_backup(&window, &name) else {
             return Ok(None);
         };
-        app.state::<Session>().with(|v| v.backup_to(&dest))?;
+        // Checked after the dialog, which can stay open across a lock. Not run inside `with`: a
+        // stalled USB stick would hold the session, and every lock would wait for it.
+        if !app.state::<Session>().is_unlocked() {
+            return Err("the vault is locked".into());
+        }
+        let path = default_vault_path().ok_or("APPDATA is not set")?;
+        LockedVault::open(path)
+            .and_then(|vault| vault.backup_to(&dest))
+            .map_err(|e| e.to_string())?;
         Ok(Some(dest.display().to_string()))
     })
     .await
