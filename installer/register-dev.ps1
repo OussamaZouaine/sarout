@@ -2,7 +2,9 @@
 param([switch]$Undo)
 $ErrorActionPreference = 'Stop'
 
-$dir = if ($Undo) { "$env:LOCALAPPDATA\Sarout" } else { Join-Path (Split-Path $PSScriptRoot) 'target\debug' }
+$uninstall = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Sarout'
+$installed = (Get-ItemProperty $uninstall -ErrorAction SilentlyContinue).InstallLocation
+$dir = if ($Undo) { "$installed".Trim('"') } else { Join-Path (Split-Path $PSScriptRoot) 'target\debug' }
 if (-not $Undo -and -not (Test-Path "$dir\sarout-host.exe")) {
     throw 'Build first: cargo build -p sarout-host -p sarout-desktop'
 }
@@ -13,7 +15,7 @@ $keys = @{
 }
 foreach ($browser in $keys.Keys) {
     $manifest = "$dir\com.sarout.host.$browser.json"
-    if (Test-Path $manifest) {
+    if ($dir -and (Test-Path $manifest)) {
         New-Item -Force $keys[$browser] -Value $manifest | Out-Null
         "$browser -> $manifest"
     } elseif ($Undo) {
