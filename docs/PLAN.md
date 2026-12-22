@@ -192,7 +192,7 @@ Every request carries an `id`; responses echo it. If the vault is locked, the re
   > ⚠️ Sarout is an early, unaudited project. Do not store real passwords in it yet.
 
   Then add a one-paragraph description, the threat model summary (section 2), and the build steps.
-- `SECURITY.md`: report vulnerabilities through GitHub private vulnerability reporting, not public issues. Supported versions: latest `main` only.
+- `SECURITY.md`: report vulnerabilities through GitHub private vulnerability reporting, not public issues. Supported versions: latest `main` and the latest release.
 - `CONTRIBUTING.md`: DCO sign-off required (`git commit -s`), tests and docs updated with every change, crypto changes start in `docs/CRYPTO.md`.
 - `.gitignore` covers `target/`, `node_modules/`, `*.db`, `*.db-*`, `secret.key`, `*.sarout`, `.env*`, and build output.
 - GitHub settings (do by hand, list them in the README's maintainer notes):
