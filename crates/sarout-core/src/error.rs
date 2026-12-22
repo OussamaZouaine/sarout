@@ -28,6 +28,8 @@ pub enum Error {
     WeakPassword,
     #[error("a vault already exists at this path")]
     AlreadyExists,
+    #[error("choose another file: that one is the vault itself")]
+    BackupOverVault,
     #[error("not a Sarout vault, or an unsupported format or parameters")]
     UnsupportedFormat,
     #[error("the operating system's random number generator failed")]

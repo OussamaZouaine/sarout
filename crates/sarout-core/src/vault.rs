@@ -110,10 +110,7 @@ impl LockedVault {
         if path.exists() {
             return Err(Error::AlreadyExists);
         }
-        let dir = match path.parent() {
-            Some(dir) if !dir.as_os_str().is_empty() => dir,
-            _ => Path::new("."),
-        };
+        let dir = parent_dir(path);
         // Built in a temp file and moved into place last, so a failure part-way never leaves a broken vault.
         // The TempPath deletes the file if anything below returns early.
         let tmp = tempfile::Builder::new()
@@ -121,13 +118,7 @@ impl LockedVault {
             .tempfile_in(dir)?
             .into_temp_path();
         let (vault_id, vault_key) = Self::build(&tmp, password, secret_key, params, vault_name)?;
-        tmp.persist_noclobber(path).map_err(|e| {
-            if e.error.kind() == std::io::ErrorKind::AlreadyExists {
-                Error::AlreadyExists
-            } else {
-                Error::Io(e.error)
-            }
-        })?;
+        persist_new(tmp, path)?;
 
         Ok(UnlockedVault {
             path: path.to_path_buf(),
@@ -185,6 +176,45 @@ impl LockedVault {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Puts a copy of `backup` at `path`, which must not exist yet. With `secret_key`, refuses a
+    /// backup made under another one, which that key could never open.
+    pub fn restore(
+        backup: &Path,
+        path: &Path,
+        secret_key: Option<&SecretKey>,
+    ) -> Result<LockedVault> {
+        if path.exists() {
+            return Err(Error::AlreadyExists);
+        }
+        let dir = parent_dir(path);
+        std::fs::create_dir_all(dir)?;
+        let mut tmp = tempfile::Builder::new()
+            .prefix(".sarout-restore-")
+            .tempfile_in(dir)?;
+        // Not fs::copy: it would carry over a read-only attribute.
+        std::io::copy(&mut std::fs::File::open(backup)?, &mut tmp)?;
+        tmp.as_file().sync_all()?;
+        let tmp = tmp.into_temp_path();
+        {
+            // The copy is checked, not the original, so what was checked is what gets installed.
+            let conn = connect(&tmp)?;
+            read_meta(&conn)?;
+            let check: String = conn
+                .query_row("PRAGMA quick_check(1)", [], |r| r.get(0))
+                .map_err(|_| Error::UnsupportedFormat)?;
+            if check != "ok" {
+                return Err(Error::UnsupportedFormat);
+            }
+            if let Some(key) = secret_key {
+                check_secret_key_id(&conn, key)?;
+            }
+        }
+        persist_new(tmp, path)?;
+        Ok(Self {
+            path: path.to_path_buf(),
+        })
     }
 
     /// Unlocks the vault. If its KDF parameters are below `kdf_target`, re-wraps the vault keys with stronger ones.
@@ -258,6 +288,31 @@ impl LockedVault {
 impl UnlockedVault {
     pub fn lock(self) -> LockedVault {
         LockedVault { path: self.path }
+    }
+
+    /// Writes a copy of the vault file to `dest`, replacing a file already there. Everything in it
+    /// stays encrypted as it is here: opening it needs the current password and the Secret Key.
+    pub fn backup_to(&self, dest: &Path) -> Result<()> {
+        if let (Ok(a), Ok(b)) = (dest.canonicalize(), self.path.canonicalize())
+            && a == b
+        {
+            return Err(Error::BackupOverVault);
+        }
+        // Written next to `dest` and moved over it last, so a failure (a full USB stick) keeps the
+        // previous backup.
+        let tmp = tempfile::Builder::new()
+            .prefix(".sarout-backup-")
+            .tempfile_in(parent_dir(dest))?
+            .into_temp_path();
+        let target = tmp.to_str().ok_or(Error::UnsupportedFormat)?;
+        // Not a file copy: this reads one consistent state and leaves out remains of deleted rows.
+        self.conn.execute("VACUUM INTO ?1", [target])?;
+        // VACUUM INTO does not flush its output to the disk.
+        std::fs::File::options()
+            .write(true)
+            .open(&tmp)?
+            .sync_all()?;
+        tmp.persist(dest).map_err(|e| Error::Io(e.error))
     }
 
     /// The vaults in this file as `(id, name)`, oldest first.
@@ -516,6 +571,23 @@ impl ItemRow {
             ciphertext: r.get(at + 6)?,
         })
     }
+}
+
+fn parent_dir(path: &Path) -> &Path {
+    match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir,
+        _ => Path::new("."),
+    }
+}
+
+fn persist_new(tmp: tempfile::TempPath, path: &Path) -> Result<()> {
+    tmp.persist_noclobber(path).map_err(|e| {
+        if e.error.kind() == std::io::ErrorKind::AlreadyExists {
+            Error::AlreadyExists
+        } else {
+            Error::Io(e.error)
+        }
+    })
 }
 
 fn connect(path: &Path) -> Result<Connection> {
@@ -1053,6 +1125,72 @@ mod tests {
             Err(Error::UnsupportedFormat)
         ));
         assert!(LockedVault::open(f.path.with_file_name("missing.db")).is_err());
+    }
+
+    #[test]
+    fn a_backup_restores_with_its_items() {
+        let mut f = fixture();
+        let kept = f.vault.add_item(f.vault_id, &login("A", "pw")).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let backup = dir.path().join("backup.db");
+        std::fs::write(&backup, b"an older backup").unwrap();
+
+        f.vault.backup_to(&backup).unwrap();
+        let later = f.vault.add_item(f.vault_id, &login("B", "pw")).unwrap();
+
+        let restored = dir.path().join("Sarout").join("vault.db");
+        let vault = LockedVault::restore(&backup, &restored, Some(&f.secret_key))
+            .unwrap()
+            .unlock(PASSWORD, &f.secret_key, &TEST_KDF)
+            .unwrap();
+        assert_eq!(vault.get_item(kept).unwrap().data, login("A", "pw"));
+        assert!(matches!(vault.get_item(later), Err(Error::ItemNotFound(_))));
+        // Only the backup and the new folder: no temp files left.
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn a_backup_never_replaces_the_vault_itself() {
+        let f = fixture();
+        assert!(matches!(
+            f.vault.backup_to(&f.path),
+            Err(Error::BackupOverVault)
+        ));
+        assert!(reopen(&f).is_ok());
+    }
+
+    #[test]
+    fn restore_refuses_bad_files_other_keys_and_an_existing_vault() {
+        let f = fixture();
+        let dir = tempfile::tempdir().unwrap();
+        let backup = dir.path().join("backup.db");
+        f.vault.backup_to(&backup).unwrap();
+        let target = dir.path().join("new").join("vault.db");
+
+        let other = SecretKey::generate().unwrap();
+        assert!(matches!(
+            LockedVault::restore(&backup, &target, Some(&other)),
+            Err(Error::WrongSecretKey)
+        ));
+        let bytes = std::fs::read(&backup).unwrap();
+        let bad = dir.path().join("bad.db");
+        for content in [b"not a database".as_slice(), &bytes[..bytes.len() / 2]] {
+            std::fs::write(&bad, content).unwrap();
+            assert!(matches!(
+                LockedVault::restore(&bad, &target, None),
+                Err(Error::UnsupportedFormat)
+            ));
+        }
+        assert!(!target.exists());
+        assert_eq!(
+            std::fs::read_dir(target.parent().unwrap()).unwrap().count(),
+            0
+        );
+
+        assert!(matches!(
+            LockedVault::restore(&backup, &f.path, None),
+            Err(Error::AlreadyExists)
+        ));
     }
 
     #[test]
