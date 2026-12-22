@@ -108,6 +108,24 @@ async fn recover(
 }
 
 #[tauri::command]
+async fn change_password(
+    app: AppHandle,
+    current: Zeroizing<String>,
+    new: Zeroizing<String>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if !app.state::<Session>().is_unlocked() {
+            return Err("the vault is locked".into());
+        }
+        let path = default_vault_path().ok_or("APPDATA is not set")?;
+        let key_store = DpapiKeyStore::default_location().map_err(|e| e.to_string())?;
+        session::change_password(&path, &current, &new, &key_store, KdfParams::DEFAULT)
+    })
+    .await
+    .map_err(|e| format!("changing the master password failed: {e}"))?
+}
+
+#[tauri::command]
 async fn lock(app: AppHandle) -> Result<(), String> {
     // spawn_blocking: it waits for a copy in progress, and clearing may retry a busy clipboard.
     tauri::async_runtime::spawn_blocking(move || autolock::lock(&app, None))
@@ -242,6 +260,7 @@ fn main() {
             needs_secret_key,
             secret_key_typed,
             recover,
+            change_password,
             lock,
             lock_reason,
             confirm_kit_saved,

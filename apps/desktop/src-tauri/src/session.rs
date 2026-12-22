@@ -250,6 +250,33 @@ pub fn unlock(
     Ok((vault, kit))
 }
 
+/// Re-wraps the vault keys under `new`. Works on its own connection, so the open session is not held
+/// for the two KDF runs; its vault keys stay valid because only their wrapping changes.
+pub fn change_password(
+    path: &Path,
+    current: &str,
+    new: &str,
+    key_store: &dyn SecretKeyStore,
+    kdf: KdfParams,
+) -> Result<(), String> {
+    check_master_password(new).map_err(|e| e.to_string())?;
+    let secret_key = key_store
+        .load()
+        .and_then(|key| key.ok_or(Error::MissingSecretKey))
+        .map_err(|e| e.to_string())?;
+    // Asked for even though the vault is open: someone at an unattended PC must not be able to
+    // lock the owner out.
+    let mut vault = LockedVault::open(path)
+        .and_then(|locked| locked.unlock(current, &secret_key, &kdf))
+        .map_err(|e| match e {
+            Error::WrongCredentials => "the current master password is wrong".to_owned(),
+            e => e.to_string(),
+        })?;
+    vault
+        .change_password(new, &secret_key, kdf)
+        .map_err(|e| e.to_string())
+}
+
 pub fn needs_secret_key(key_store: &dyn SecretKeyStore) -> bool {
     matches!(key_store.load(), Ok(None) | Err(Error::UnreadableSecretKey))
 }
@@ -552,6 +579,33 @@ mod tests {
 
         try_recover(PASSWORD).unwrap();
         assert!(!needs_secret_key(&keys));
+    }
+
+    #[test]
+    fn change_password_needs_the_current_one_and_keeps_the_session_working() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.db");
+        let keys = MemoryKeyStore::default();
+        let (mut open, _) = create(&path, PASSWORD, &keys, FAST_KDF).unwrap();
+        let new = "a different passphrase";
+        let change =
+            |current: &str, new: &str| change_password(&path, current, new, &keys, FAST_KDF);
+
+        assert!(change("wrong horse battery", new).is_err());
+        assert!(change(PASSWORD, "short").is_err());
+        assert!(unlock(&path, PASSWORD, &keys, FAST_KDF).is_ok());
+
+        change(PASSWORD, new).unwrap();
+
+        assert!(unlock(&path, PASSWORD, &keys, FAST_KDF).is_err());
+        let mut note = sarout_core::Note::default();
+        note.title = "saved after the change".into();
+        let id = save(&mut open, None, ItemData::Note(note)).unwrap();
+        let (reopened, _) = unlock(&path, new, &keys, FAST_KDF).unwrap();
+        assert_eq!(
+            reopened.get_item(id).unwrap().data.title(),
+            "saved after the change"
+        );
     }
 
     #[test]
