@@ -48,6 +48,7 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<{ what: string; n: number } | null>(null);
   const [announce, setAnnounce] = useState('');
+  const [menuOpen, setMenuOpen] = useState(false);
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const detailTitle = useRef<HTMLHeadingElement>(null);
@@ -163,6 +164,8 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
         return;
       }
       e.preventDefault();
+      // A shortcut moves on without a click, so nothing else would close the New item menu.
+      setMenuOpen(false);
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -375,12 +378,13 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
           )}
         </nav>
         <div className="border-t p-3">
-          <DropdownMenu>
+          <DropdownMenu open={menuOpen} onOpenChange={(open) => setMenuOpen(open)}>
             <DropdownMenuTrigger render={<Button className="w-full" disabled={!viewing} />}>
               <IconPlus data-icon="inline-start" aria-hidden />
               New item
             </DropdownMenuTrigger>
-            <DropdownMenuContent side="top">
+            {/* Once a form opens the trigger is disabled, and returning focus to it would land in Search. */}
+            <DropdownMenuContent side="top" finalFocus={viewing ? 'trigger' : 'none'}>
               <DropdownMenuItem onClick={() => setMode({ kind: 'new', type: 'login' })}>
                 <IconKey aria-hidden />
                 Login
