@@ -55,10 +55,6 @@ AAD and HKDF inputs are concatenations (`||`) of fixed-width fields, so no input
 
 Re-derive the KEK and unwrap every vault key. If authentication fails, the password or Secret Key is wrong: return `WrongCredentials`. Don't store a separate password verifier.
 
-## Changing the master password
-
-Unlock with the current password, then derive a new KEK from the new password and a fresh `kdf_salt`, and re-wrap every vault key under it in one transaction. The vault keys, the items and the Secret Key don't change, so a copy of the file made earlier still opens with the old password.
-
 ## Recovery on a new device or account
 
 Allowed only when `secret.key` is missing or DPAPI can't decrypt it (restored vault, another Windows account). The user types the kit string and the master password, and unlock runs as above. The key is stored only if the unlock succeeds and no lock arrived meanwhile. An undecryptable `secret.key` is renamed to `secret.key.old` (never overwritten or deleted) right before the new one is stored. This changes no format.
@@ -79,7 +75,7 @@ If an item or vault name fails to decrypt, return an error naming the item or va
 
 ## Changing the master password
 
-Derive a new KEK with a new salt and re-wrap the vault keys only. Items are untouched. The new salt, the parameters and every re-wrapped key are written in one SQLite transaction, so a crash can't leave a mix of old and new.
+Unlock with the current password, then derive a new KEK with a new salt and re-wrap the vault keys only. Items and the Secret Key are untouched, so a copy of the file made earlier still opens with the old password. The KDF parameters never go below the stored ones. The new salt, the parameters and every re-wrapped key are written in one SQLite transaction, so a crash can't leave a mix of old and new.
 
 ## Upgrading the KDF
 

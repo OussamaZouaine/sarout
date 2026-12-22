@@ -74,6 +74,22 @@ pub struct UnlockedVault {
     keys: HashMap<Uuid, Key>,
 }
 
+/// A key-encryption key derived from a new master password, not yet in use. Zeroized on drop.
+#[derive(Debug)]
+pub struct NewPassword {
+    kek: Key,
+    salt: [u8; SALT_LEN],
+    params: KdfParams,
+}
+
+impl NewPassword {
+    fn derive(password: &str, secret_key: &SecretKey, params: KdfParams) -> Result<Self> {
+        let salt = crypto::random_array::<SALT_LEN>()?;
+        let kek = crypto::derive_kek(password, secret_key, &salt, &params)?;
+        Ok(Self { kek, salt, params })
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct Meta {
     salt: [u8; SALT_LEN],
@@ -232,7 +248,8 @@ impl LockedVault {
         };
         vault.vaults()?;
         if meta.params.is_below(kdf_target) {
-            vault.rewrap(password, secret_key, meta.params.max(kdf_target))?;
+            let params = meta.params.max(kdf_target);
+            vault.apply_password(NewPassword::derive(password, secret_key, params)?)?;
         }
         Ok(vault)
     }
@@ -398,20 +415,33 @@ impl UnlockedVault {
         Ok(())
     }
 
-    /// Re-wraps the vault keys under a new password, salt and parameters. Items are untouched.
+    /// Re-wraps the vault keys under a new password and salt. Items are untouched, and the KDF
+    /// parameters never go below the stored ones.
     pub fn change_password(
         &mut self,
         new_password: &str,
         secret_key: &SecretKey,
         params: KdfParams,
     ) -> Result<()> {
-        check_secret_key_id(&self.conn, secret_key)?;
-        self.rewrap(new_password, secret_key, params)
+        let new = self.prepare_password(new_password, secret_key, params)?;
+        self.apply_password(new)
     }
 
-    fn rewrap(&mut self, password: &str, secret_key: &SecretKey, params: KdfParams) -> Result<()> {
-        let salt = crypto::random_array::<SALT_LEN>()?;
-        let kek = crypto::derive_kek(password, secret_key, &salt, &params)?;
+    /// The slow half of [`Self::change_password`]: runs the KDF and writes nothing, so a caller can
+    /// still call the change off.
+    pub fn prepare_password(
+        &self,
+        new_password: &str,
+        secret_key: &SecretKey,
+        params: KdfParams,
+    ) -> Result<NewPassword> {
+        check_secret_key_id(&self.conn, secret_key)?;
+        let params = read_meta(&self.conn)?.params.max(&params);
+        NewPassword::derive(new_password, secret_key, params)
+    }
+
+    pub fn apply_password(&mut self, new: NewPassword) -> Result<()> {
+        let NewPassword { kek, salt, params } = new;
         let tx = self.conn.transaction()?;
         tx.execute(
             "UPDATE meta SET kdf_salt = ?1, kdf_mem_kib = ?2, kdf_iterations = ?3, kdf_parallelism = ?4
@@ -983,7 +1013,10 @@ mod tests {
         assert_eq!(read_meta(&v.conn).unwrap().params, stronger);
         drop(v);
         // Still unlocks with the same password after the re-wrap, and a weaker target never downgrades.
-        let v = reopen(&f).unwrap();
+        let mut v = reopen(&f).unwrap();
+        assert_eq!(read_meta(&v.conn).unwrap().params, stronger);
+        v.change_password("new password", &f.secret_key, TEST_KDF)
+            .unwrap();
         assert_eq!(read_meta(&v.conn).unwrap().params, stronger);
     }
 
