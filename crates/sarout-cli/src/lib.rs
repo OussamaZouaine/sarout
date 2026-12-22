@@ -206,12 +206,20 @@ pub fn run(command: Command, ctx: &mut Context) -> Result<()> {
         Command::Init => init(ctx),
         Command::Unlock => {
             let (vault, _) = open(ctx)?;
-            let count = vault.list_items()?.len();
+            let listing = vault.list_items()?;
             writeln!(
                 ctx.out,
-                "Unlocked {}: {count} items",
-                ctx.vault_path.display()
+                "Unlocked {}: {} items",
+                ctx.vault_path.display(),
+                listing.items.len()
             )?;
+            if !listing.unreadable.is_empty() {
+                writeln!(
+                    ctx.out,
+                    "{} more can't be read (see `sarout list`)",
+                    listing.unreadable.len()
+                )?;
+            }
             Ok(())
         }
         Command::Add(args) => add(ctx, args),
@@ -286,7 +294,8 @@ fn add(ctx: &mut Context, args: AddArgs) -> Result<()> {
 
 fn list(ctx: &mut Context) -> Result<()> {
     let (vault, _) = open(ctx)?;
-    for item in vault.list_items()? {
+    let listing = vault.list_items()?;
+    for item in &listing.items {
         match &item.data {
             ItemData::Login(login) => writeln!(
                 ctx.out,
@@ -302,6 +311,13 @@ fn list(ctx: &mut Context) -> Result<()> {
                 printable(&note.title).as_str()
             )?,
         }
+    }
+    for item in &listing.unreadable {
+        writeln!(
+            ctx.out,
+            "{}  unreadable (damaged, or saved by a newer version of Sarout)",
+            printable(&item.id).as_str()
+        )?;
     }
     Ok(())
 }
