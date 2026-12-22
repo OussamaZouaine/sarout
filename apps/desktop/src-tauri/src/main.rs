@@ -3,6 +3,8 @@
 mod autolock;
 mod clipboard;
 mod dialog;
+#[cfg(windows)]
+mod ipc;
 mod session;
 mod tray;
 mod window;
@@ -281,6 +283,8 @@ fn main() {
         .manage(Clipboard::default())
         .setup(|app| {
             autolock::start(app.handle().clone());
+            #[cfg(windows)]
+            ipc::start(app.handle().clone());
             // Not fatal: at sign-in the taskbar may not be up yet. Without a tray, closing quits.
             if let Err(e) = tray::build(app.handle()) {
                 eprintln!("no tray icon: {e}");
