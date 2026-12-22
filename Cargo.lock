@@ -3019,6 +3019,10 @@ dependencies = [
 [[package]]
 name = "sarout-host"
 version = "0.2.0"
+dependencies = [
+ "windows 0.101.0",
+ "zeroize",
+]
 
 [[package]]
 name = "schemars"
