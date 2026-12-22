@@ -1,0 +1,95 @@
+/* Colours follow the desktop app's index.css. */
+:root {
+  color-scheme: light dark;
+  --background: light-dark(oklch(1 0 0), oklch(0.17 0 0));
+  --foreground: light-dark(oklch(0.2 0 0), oklch(0.95 0 0));
+  --muted-foreground: light-dark(oklch(0.5 0 0), oklch(0.72 0 0));
+}
+
+body {
+  box-sizing: border-box;
+  width: 320px;
+  margin: 0;
+  padding: 16px;
+  background: var(--background);
+  color: var(--foreground);
+  font: 14px/20px 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
+}
+
+main {
+  min-height: 48px;
+}
+
+h1,
+p,
+ul {
+  margin: 0;
+  padding: 0;
+}
+
+.title {
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.hint {
+  margin-top: 4px;
+  color: var(--muted-foreground);
+}
+
+.site {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+
+.logins {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  list-style: none;
+}
+
+.login {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  font-weight: 600;
+  background: light-dark(oklch(0.92 0.05 var(--hue)), oklch(0.32 0.07 var(--hue)));
+  color: light-dark(oklch(0.42 0.13 var(--hue)), oklch(0.88 0.08 var(--hue)));
+}
+
+.text {
+  min-width: 0;
+}
+
+.name,
+.username {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.name {
+  font-weight: 500;
+}
+
+.username {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+}

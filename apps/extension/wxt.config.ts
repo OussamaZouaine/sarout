@@ -7,7 +7,7 @@ export default defineConfig({
   manifest: ({ browser }) => ({
     name: 'Sarout',
     description: 'Fill logins and generate passwords from your local Sarout vault.',
-    permissions: ['nativeMessaging'],
+    permissions: ['nativeMessaging', 'activeTab'],
     ...(browser === 'firefox'
       ? {
           browser_specific_settings: {
