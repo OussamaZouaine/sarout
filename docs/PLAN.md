@@ -42,8 +42,8 @@ This file is the plan for building it. Work through the phases in order. Each ph
 3. **Zeroize** keys and decrypted items on lock, on drop and on app exit.
 4. **All randomness from the OS CSPRNG** (`rand::rngs::OsRng` / `getrandom`). Use a fresh 24-byte nonce for every encryption.
 5. **The extension never gets the vault key**, and never gets passwords for any origin except the one of the frame being filled.
-6. **Origin comes from the browser** (`sender.url` / `sender.origin` in the background script), never from content-script messages. Matching uses eTLD+1 via the Public Suffix List and happens in the Rust core (rules in [ORIGIN.md](ORIGIN.md)).
-7. **No autofill without a user gesture.** Never fill hidden or invisible fields.
+6. **Origin comes from the browser** (`sender.origin` in the background script, or the tab's address for the popup's list), never from content-script messages. Matching uses eTLD+1 via the Public Suffix List and happens in the Rust core (rules in [ORIGIN.md](ORIGIN.md)).
+7. **No autofill without a user gesture.** Never fill hidden or invisible fields (rules and limits in [FILL.md](FILL.md)).
 8. **Fail closed:** any decryption or authentication error = refuse. Don't fall back.
 9. **No localhost HTTP/WebSocket servers.**
 10. **The repo is public:** never commit a real vault, Secret Key, `.env`, signing key or fixtures made from real data. Test fixtures use generated data with obviously fake values.

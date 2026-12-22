@@ -1,0 +1,40 @@
+# Sarout fill spec
+
+How the extension puts a login into a page. Which logins a page may get is decided by the app ([ORIGIN.md](ORIGIN.md)); this covers what happens in the browser.
+
+## Steps
+
+Nothing runs in a page until the user opens the popup.
+
+1. **Open the popup.** The background script lists the logins of the tab's page. It also runs `find-login.js` in every frame, and lists the logins of each frame of another origin that has a login form. The popup groups them by site.
+2. **Click a login.** The popup sends the item's ID and the origin it was listed under. The background script runs `fill-login.js` in every frame.
+3. **A frame with fields asks for the login.** Its message carries no address and no item: the background script takes the frame's origin from the browser (`sender.origin`) and answers only if it is the origin the user clicked. It then calls `get_login` with that origin, and the app matches the item again.
+4. **The answer goes to the document that asked**, as the reply to its message, so a frame that navigates meanwhile gets nothing.
+
+`sender.origin`, not `sender.url`: a sandboxed frame keeps its URL but has the origin `null`, and must get nothing.
+
+A click is good for one fill, for at most 4 seconds. The form is never submitted.
+
+## Fields
+
+Only an `<input>` that is enabled, editable and visible counts.
+
+- **Password:** the first with `autocomplete="current-password"`, else the first `type="password"` that isn't marked `new-password` or `one-time-code`.
+- **Username:** one with `autocomplete="username"` in the password's form, else the last text, email or phone field before the password in that form.
+- **No password field** (first step of a multi-step login): only a field with `autocomplete="username"`. The user clicks again on the password step.
+
+Guessing from names and labels, and fields inside shadow DOM, come with Phase 4.
+
+## Visible
+
+A field must pass all of these before the login is requested; one that fails is passed over for the next. It must still be displayed when it is filled:
+
+- displayed, not `visibility: hidden`, not under an `opacity: 0` ancestor, and at least 8 × 8 pixels
+- on screen after scrolling to it, which also fails for a frame that is off-screen or has no size
+- on top at its centre: another element there means the user can't see or click it
+
+**Not detected:** a field made nearly transparent, and a frame that its parent page made transparent or covered. In the second case the password still goes only to the frame's own site, which the user picked by name in the popup.
+
+## Permissions
+
+`https://*/*`, because `activeTab` covers only the tab's own origin and a login form may be in a frame from another site. Scripts are still injected only on a click, never on page load.
