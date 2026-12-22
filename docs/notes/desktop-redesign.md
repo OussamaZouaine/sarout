@@ -5,7 +5,8 @@ The first redesign (PR #22: khatam lock animation, Majorelle palette, top toolba
 - Window: 1040x700, min 900x620 (`tauri.conf.json`). Pages never scroll at the minimum size; the item list scrolls inside its pane, and the detail pane when the generator is open.
 - Icon: a plain white key whose hole is an eight-point star. Microsoft's icon guidelines ask for one literal object and no letters, and no rival compared (1Password, Proton Pass, Keeper, NordPass, Dashlane, Bitwarden) uses a plain key.
 - Frame: pure greys. Blue is only for the primary action, focus, the bare logo, digits and the clipboard ring; the list selection is grey (1Password, Apple Passwords). Item tiles carry the colour.
-- Vault: 180px sidebar (filters with counts, Lock), 300px list with 54px rows (Proton Pass) and one "New item" menu (`components/ui/dropdown-menu.tsx`), detail pane.
+- Vault: 180px sidebar (filters with counts, Settings, Lock), 300px list with 54px rows (Proton Pass) and one "New item" menu (`components/ui/dropdown-menu.tsx`), detail pane.
+- Settings: opens in the detail pane with the list inert, like a form (`Settings.tsx`); disabled while an item is being edited.
 - Gate: one centred column with the app icon (`AppIcon` in `Logo.tsx`); the button shows progress.
 - Motion: only answers an action. Right password: the key becomes a check, like the copy buttons (`checkDrawn()` waits 350 ms, not at all with reduced motion; the user rejected a quarter turn), then the vault fades in. Wrong password: the key jiggles and the field at fault shakes; clearing `error` on submit is what restarts them. Selection, search, filters and lock stay instant.
 - Corners: 8px controls, 12px cards. `--radius-2xl` equals `--radius` on purpose, because the preset gives controls 2xl.

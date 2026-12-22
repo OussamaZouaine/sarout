@@ -1,0 +1,128 @@
+import { IconAlertTriangle, IconCheck } from '@tabler/icons-react';
+import { invoke } from '@tauri-apps/api/core';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { Spinner } from '@/components/ui/spinner';
+
+export function Settings({ onClose }: { onClose: () => void }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
+
+  return (
+    <article aria-labelledby="settings-title" className="flex flex-col gap-8">
+      <header className="flex items-center justify-between">
+        <h2
+          id="settings-title"
+          ref={heading}
+          tabIndex={-1}
+          className="font-heading text-2xl font-semibold tracking-tight outline-none"
+        >
+          Settings
+        </h2>
+        <Button variant="outline" onClick={onClose}>
+          Close
+        </Button>
+      </header>
+      <MasterPassword />
+    </article>
+  );
+}
+
+type FieldName = 'current' | 'new' | 'repeat';
+
+function MasterPassword() {
+  const [values, setValues] = useState({ current: '', new: '', repeat: '' });
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState<{ field: FieldName; message: string } | null>(null);
+  const form = useRef<HTMLFormElement>(null);
+
+  // Runs after `busy` clears too: the fields are disabled until then and can't take focus.
+  useEffect(() => {
+    if (busy || !error) return;
+    const input = form.current?.querySelector<HTMLInputElement>(`#master-${error.field}`);
+    input?.focus();
+    input?.select();
+  }, [busy, error]);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setDone(false);
+    setError(null);
+    if (values.new !== values.repeat) {
+      setError({ field: 'repeat', message: 'The passwords don’t match.' });
+      return;
+    }
+    setBusy(true);
+    try {
+      await invoke('change_password', { current: values.current, new: values.new });
+      setValues({ current: '', new: '', repeat: '' });
+      setDone(true);
+    } catch (e) {
+      const message = String(e);
+      setError({ field: message.includes('must be at least') ? 'new' : 'current', message });
+    }
+    setBusy(false);
+  }
+
+  const field = (name: FieldName, label: string) => {
+    const invalid = error?.field === name;
+    return (
+      <Field data-invalid={invalid ? true : undefined}>
+        <FieldLabel htmlFor={`master-${name}`}>{label}</FieldLabel>
+        <Input
+          id={`master-${name}`}
+          type="password"
+          autoComplete={name === 'current' ? 'current-password' : 'new-password'}
+          className={invalid ? 'shake' : undefined}
+          value={values[name]}
+          onValueChange={(value) => setValues((v) => ({ ...v, [name]: value }))}
+          disabled={busy}
+          aria-invalid={invalid ? true : undefined}
+          aria-describedby={invalid && name !== 'repeat' ? 'master-error' : undefined}
+          required
+        />
+        {invalid && name === 'repeat' && <FieldError>{error.message}</FieldError>}
+      </Field>
+    );
+  };
+
+  return (
+    <section aria-labelledby="master-title" className="flex flex-col gap-4">
+      <div>
+        <h3 id="master-title" className="font-heading text-base font-semibold">
+          Master password
+        </h3>
+        <p className="text-sm text-muted-foreground">
+          Nobody can reset it, so pick one you’ll remember. Your Secret Key stays the same.
+        </p>
+      </div>
+      <form ref={form} aria-labelledby="master-title" onSubmit={submit} className="max-w-sm">
+        <FieldGroup>
+          {field('current', 'Current master password')}
+          {field('new', 'New master password')}
+          {field('repeat', 'Repeat new master password')}
+          {error && error.field !== 'repeat' && (
+            <Alert variant="destructive" id="master-error">
+              <IconAlertTriangle />
+              <AlertDescription>{error.message}</AlertDescription>
+            </Alert>
+          )}
+          {done && (
+            <Alert>
+              <IconCheck />
+              <AlertDescription>Master password changed.</AlertDescription>
+            </Alert>
+          )}
+          <Button type="submit" className="self-start" disabled={busy}>
+            {busy && <Spinner data-icon="inline-start" aria-hidden />}
+            {busy ? 'Changing…' : 'Change password'}
+          </Button>
+        </FieldGroup>
+      </form>
+    </section>
+  );
+}

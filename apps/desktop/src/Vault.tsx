@@ -6,6 +6,7 @@ import {
   IconNote,
   IconPlus,
   IconSearch,
+  IconSettings,
 } from '@tabler/icons-react';
 import { invoke } from '@tauri-apps/api/core';
 import { cn } from 'cn';
@@ -25,10 +26,15 @@ import { ItemForm } from './ItemForm';
 import type { ItemSummary } from './items';
 import { Logo } from './Logo';
 import { Monogram } from './Monogram';
+import { Settings } from './Settings';
 import { UnreadableItem } from './UnreadableItem';
 
 type Filter = 'all' | 'login' | 'note';
-type Mode = { kind: 'view' } | { kind: 'edit'; id: string } | { kind: 'new'; type: 'login' | 'note' };
+type Mode =
+  | { kind: 'view' }
+  | { kind: 'edit'; id: string }
+  | { kind: 'new'; type: 'login' | 'note' }
+  | { kind: 'settings' };
 
 const FILTERS: { value: Filter; label: string; icon: typeof IconKey }[] = [
   { value: 'all', label: 'All', icon: IconLayoutGrid },
@@ -53,6 +59,7 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const detailTitle = useRef<HTMLHeadingElement>(null);
+  const settingsButton = useRef<HTMLButtonElement>(null);
   // Where focus goes once the next render has the element: the detail heading or the list.
   const focusNext = useRef<'detail' | 'list' | null>(null);
 
@@ -207,8 +214,15 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
     finishEdit(null, 'list');
   }
 
+  function closeSettings() {
+    setMode({ kind: 'view' });
+    settingsButton.current?.focus();
+  }
+
   let detail: ReactNode;
-  if (mode.kind !== 'view') {
+  if (mode.kind === 'settings') {
+    detail = <Settings onClose={closeSettings} />;
+  } else if (mode.kind !== 'view') {
     detail = (
       <ItemForm
         key={mode.kind === 'edit' ? mode.id : `new-${mode.type}`}
@@ -311,15 +325,32 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
             </button>
           ))}
         </div>
-        <Button
-          variant="ghost"
-          title="Lock (Ctrl+L)"
-          onClick={lock}
-          className={cn(SIDEBAR_BUTTON, 'mt-auto justify-start')}
-        >
-          <IconLock aria-hidden className="size-4" />
-          Lock
-        </Button>
+        <div className="mt-auto flex flex-col gap-0.5">
+          {/* Disabled while a form is open: leaving it would drop unsaved changes. */}
+          <button
+            ref={settingsButton}
+            type="button"
+            aria-pressed={mode.kind === 'settings'}
+            disabled={mode.kind === 'edit' || mode.kind === 'new'}
+            onClick={() => {
+              setError(null);
+              setMode(mode.kind === 'settings' ? { kind: 'view' } : { kind: 'settings' });
+            }}
+            className={cn(SIDEBAR_BUTTON, 'disabled:pointer-events-none disabled:opacity-60')}
+          >
+            <IconSettings aria-hidden className="size-4" />
+            Settings
+          </button>
+          <Button
+            variant="ghost"
+            title="Lock (Ctrl+L)"
+            onClick={lock}
+            className={cn(SIDEBAR_BUTTON, 'justify-start')}
+          >
+            <IconLock aria-hidden className="size-4" />
+            Lock
+          </Button>
+        </div>
       </header>
 
       <div className="flex w-75 shrink-0 flex-col border-r">
