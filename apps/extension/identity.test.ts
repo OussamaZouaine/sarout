@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 
 import { expect, test } from 'vitest';
 
-import { CHROME_KEY, FIREFOX_ID } from './identity';
+import { CHROME_KEY, FIREFOX_ID, HOST_NAME } from './identity';
 
 const hostManifest = (browser: string) =>
   JSON.parse(
@@ -23,4 +23,6 @@ const chromeId = createHash('sha256')
 test('the host accepts our extension and no other', () => {
   expect(hostManifest('chrome').allowed_origins).toEqual([`chrome-extension://${chromeId}/`]);
   expect(hostManifest('firefox').allowed_extensions).toEqual([FIREFOX_ID]);
+  expect(hostManifest('chrome').name).toBe(HOST_NAME);
+  expect(hostManifest('firefox').name).toBe(HOST_NAME);
 });
