@@ -39,7 +39,7 @@ export function EmergencyKit({
         description="Opening this vault on another device needs your Secret Key and your master password."
         titleRef={title}
       />
-      <div className="flex items-center gap-3 rounded-2xl border bg-card p-4">
+      <div className="flex items-center gap-3 rounded-3xl border bg-card p-4">
         <IconKey aria-hidden className="shrink-0 text-brass" />
         <p className="font-mono text-sm tracking-wide select-all">{kit}</p>
       </div>

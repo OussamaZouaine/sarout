@@ -1,6 +1,7 @@
 import {
   IconAlertTriangle,
-  IconCheck,
+  IconKey,
+  IconLayoutGrid,
   IconLock,
   IconNote,
   IconPlus,
@@ -11,6 +12,12 @@ import { cn } from 'cn';
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { ItemDetail } from './ItemDetail';
@@ -22,11 +29,14 @@ import { Monogram } from './Monogram';
 type Filter = 'all' | 'login' | 'note';
 type Mode = { kind: 'view' } | { kind: 'edit'; id: string } | { kind: 'new'; type: 'login' | 'note' };
 
-const FILTERS: { value: Filter; label: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'login', label: 'Logins' },
-  { value: 'note', label: 'Notes' },
+const FILTERS: { value: Filter; label: string; icon: typeof IconKey }[] = [
+  { value: 'all', label: 'All', icon: IconLayoutGrid },
+  { value: 'login', label: 'Logins', icon: IconKey },
+  { value: 'note', label: 'Notes', icon: IconNote },
 ];
+
+const SIDEBAR_BUTTON =
+  'flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-sm font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-accent aria-pressed:text-accent-foreground';
 
 export function Vault({ onLocked }: { onLocked: () => void }) {
   const [items, setItems] = useState<ItemSummary[] | null>(null);
@@ -257,13 +267,48 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
   }
 
   return (
-    <main className="flex h-svh flex-col bg-background text-foreground">
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b px-4">
-        <h1 className="flex w-72 items-center gap-2 font-heading text-base font-semibold">
-          <Logo className="size-5" />
+    <main className="vault-in flex h-svh bg-background text-foreground">
+      <header className="flex w-45 shrink-0 flex-col gap-4 border-r bg-pane px-2 pt-4 pb-3">
+        <h1 className="flex h-8 items-center gap-2 px-2.5 font-heading text-base font-semibold">
+          <Logo className="size-5 text-primary" />
           Sarout
         </h1>
-        <div className="relative w-80">
+        {/* Inert while editing, like the list: the filter belongs to it. */}
+        <div
+          role="group"
+          aria-label="Show"
+          inert={!viewing}
+          className={cn('flex flex-col gap-0.5', !viewing && 'opacity-60')}
+        >
+          {FILTERS.map((f) => (
+            <button
+              key={f.value}
+              type="button"
+              aria-pressed={filter === f.value}
+              onClick={() => setFilter(f.value)}
+              className={SIDEBAR_BUTTON}
+            >
+              <f.icon aria-hidden className="size-4" />
+              {f.label}
+              <span className="ml-auto text-xs font-normal tabular-nums">
+                {(items ?? []).filter((i) => f.value === 'all' || i.kind === f.value).length}
+              </span>
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          title="Lock (Ctrl+L)"
+          onClick={() => void lock()}
+          className={cn(SIDEBAR_BUTTON, 'mt-auto')}
+        >
+          <IconLock aria-hidden className="size-4" />
+          Lock
+        </button>
+      </header>
+
+      <div className="flex w-75 shrink-0 flex-col border-r">
+        <div className="relative m-3 mt-4">
           <IconSearch
             aria-hidden
             className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
@@ -286,53 +331,12 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
           />
           <Kbd className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2">Ctrl+F</Kbd>
         </div>
-        <div className="ml-auto flex gap-2">
-          <Button
-            disabled={!viewing}
-            title="New login (Ctrl+N)"
-            onClick={() => setMode({ kind: 'new', type: 'login' })}
-          >
-            <IconPlus data-icon="inline-start" aria-hidden />
-            New login
-          </Button>
-          <Button
-            variant="outline"
-            disabled={!viewing}
-            onClick={() => setMode({ kind: 'new', type: 'note' })}
-          >
-            <IconNote data-icon="inline-start" aria-hidden />
-            New note
-          </Button>
-          <Button variant="outline" title="Lock (Ctrl+L)" onClick={lock}>
-            <IconLock data-icon="inline-start" aria-hidden />
-            Lock
-          </Button>
-        </div>
-      </header>
-
-      <div className="flex min-h-0 flex-1">
         {/* Inert while editing: picking another item there would drop unsaved changes. */}
         <nav
           aria-label="Items"
           inert={!viewing}
-          className={cn('flex w-80 shrink-0 flex-col border-r bg-pane', !viewing && 'opacity-60')}
+          className={cn('flex min-h-0 flex-1 flex-col', !viewing && 'opacity-60')}
         >
-          <div role="group" aria-label="Show" className="flex gap-1 p-3 pb-2">
-            {FILTERS.map((f) => (
-              <button
-                key={f.value}
-                type="button"
-                aria-pressed={filter === f.value}
-                onClick={() => setFilter(f.value)}
-                className="rounded-full px-3 py-1 text-xs font-medium text-muted-foreground outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/30 aria-pressed:bg-accent aria-pressed:text-accent-foreground"
-              >
-                {f.label}
-                <span className="ml-1.5 tabular-nums opacity-70">
-                  {(items ?? []).filter((i) => f.value === 'all' || i.kind === f.value).length}
-                </span>
-              </button>
-            ))}
-          </div>
           {items && shown.length === 0 ? (
             <p className="px-4 py-6 text-center text-sm text-muted-foreground">
               {items.length ? 'Nothing matches.' : 'No items yet.'}
@@ -354,7 +358,7 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
                   role="option"
                   aria-selected={item.id === selectedId}
                   onClick={() => select(item.id)}
-                  className="flex cursor-default items-center gap-3 rounded-xl px-2.5 py-2 hover:bg-muted aria-selected:bg-accent aria-selected:text-accent-foreground group-focus-visible/list:aria-selected:ring-2 group-focus-visible/list:aria-selected:ring-ring/50"
+                  className="flex h-13.5 cursor-default items-center gap-3 rounded-lg px-2.5 hover:bg-muted aria-selected:bg-accent aria-selected:text-accent-foreground group-focus-visible/list:aria-selected:ring-2 group-focus-visible/list:aria-selected:ring-ring/50"
                 >
                   <Monogram kind={item.kind} title={item.title} className="size-8 text-sm" />
                   <span className="min-w-0">
@@ -370,8 +374,28 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
             </ul>
           )}
         </nav>
+        <div className="border-t p-3">
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button className="w-full" disabled={!viewing} />}>
+              <IconPlus data-icon="inline-start" aria-hidden />
+              New item
+            </DropdownMenuTrigger>
+            <DropdownMenuContent side="top">
+              <DropdownMenuItem onClick={() => setMode({ kind: 'new', type: 'login' })}>
+                <IconKey aria-hidden />
+                Login
+                <span className="ml-auto text-xs text-muted-foreground">Ctrl+N</span>
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setMode({ kind: 'new', type: 'note' })}>
+                <IconNote aria-hidden />
+                Secure note
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
 
-        <section aria-label="Details" className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+      <section aria-label="Details" className="flex min-w-0 flex-1 flex-col overflow-y-auto">
           <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-8 py-6">
             {error && (
               <Alert variant="destructive">
@@ -382,7 +406,6 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
             {detail}
           </div>
         </section>
-      </div>
 
       <p role="status" className="sr-only">
         {announce}
@@ -392,14 +415,16 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
         <div
           key={copied.n}
           aria-hidden
-          className="toast-in pointer-events-none fixed inset-x-0 bottom-5 mx-auto w-fit overflow-hidden rounded-2xl border bg-popover text-sm text-popover-foreground shadow-lg"
+          className="toast-in pointer-events-none fixed right-0 bottom-5 left-120 mx-auto w-fit rounded-3xl border bg-popover text-sm text-popover-foreground shadow-lg"
         >
           <div className="flex items-center gap-2 px-4 py-2.5">
-            <IconCheck className="size-4 text-primary" />
+            <svg viewBox="0 0 20 20" className="size-5 -rotate-90" fill="none" strokeWidth="3.5">
+              <circle cx="10" cy="10" r="8" className="stroke-muted" />
+              <circle cx="10" cy="10" r="8" pathLength={1} className="drain stroke-primary" />
+            </svg>
             <span className="font-medium">{copied.what} copied</span>
-            <span className="text-muted-foreground">· clears in 30 s</span>
+            <span className="text-muted-foreground">clears in 30 s</span>
           </div>
-          <div className="drain h-0.5 bg-primary" />
         </div>
       )}
     </main>
@@ -409,7 +434,7 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
 function Placeholder({ title, text, children }: { title: string; text: string; children: ReactNode }) {
   return (
     <div className="m-auto flex flex-col items-center gap-4 text-center">
-      <Logo className="size-10 text-muted-foreground/50" />
+      <Logo className="size-10 text-muted-foreground opacity-40" />
       <div>
         <h2 className="font-heading text-lg font-semibold">{title}</h2>
         <p className="text-sm text-muted-foreground">{text}</p>

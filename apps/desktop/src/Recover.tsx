@@ -1,5 +1,6 @@
 import { IconAlertTriangle } from '@tabler/icons-react';
 import { invoke } from '@tauri-apps/api/core';
+import { cn } from 'cn';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -7,18 +8,19 @@ import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { GateHeader } from './Gate';
-import { KHATAM_OPEN_MS, type KhatamState, prefersReducedMotion } from './Khatam';
+import { checkDrawn } from './Logo';
+
+const isPasswordError = (message: string) => message.includes('wrong master password');
 
 export function Recover({ notice, onUnlocked }: { notice?: string; onUnlocked: () => void }) {
   const [secretKey, setSecretKey] = useState('');
   const [password, setPassword] = useState('');
-  const [khatam, setKhatam] = useState<KhatamState>('still');
-  const [shake, setShake] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const keyInput = useRef<HTMLInputElement>(null);
   const passwordInput = useRef<HTMLInputElement>(null);
   const refocus = useRef<HTMLInputElement | null>(null);
-  const busy = khatam !== 'still';
 
   // Disabling the fields while unlocking drops focus to <body>, so a failed attempt puts it back
   // once they are enabled again.
@@ -33,24 +35,21 @@ export function Recover({ notice, onUnlocked }: { notice?: string; onUnlocked: (
   async function submit(event: FormEvent) {
     event.preventDefault();
     setError(null);
-    setKhatam('turning');
+    setBusy(true);
     try {
       await invoke('recover', { secretKey, password });
     } catch (e) {
       const message = String(e);
       setError(message);
-      setShake((n) => n + 1);
       // Both key errors name the Secret Key alone; a failed decryption means the password.
-      refocus.current = message.includes('wrong master password')
-        ? passwordInput.current
-        : keyInput.current;
-      setKhatam('still');
+      refocus.current = isPasswordError(message) ? passwordInput.current : keyInput.current;
+      setBusy(false);
       return;
     }
     setSecretKey('');
     setPassword('');
-    setKhatam('open');
-    if (!prefersReducedMotion()) await new Promise((r) => setTimeout(r, KHATAM_OPEN_MS));
+    setOpen(true);
+    await checkDrawn();
     onUnlocked();
   }
 
@@ -61,8 +60,7 @@ export function Recover({ notice, onUnlocked }: { notice?: string; onUnlocked: (
         id="recover-title"
         title="Enter your Secret Key"
         description={`${notice ? `${notice} ` : ''}This Windows account doesn't have your Secret Key. Type it from your emergency kit.`}
-        khatam={khatam}
-        shake={shake}
+        keyState={open ? 'open' : error ? 'wrong' : 'idle'}
       />
       <form aria-labelledby="recover-title" onSubmit={submit}>
         <FieldGroup>
@@ -71,7 +69,7 @@ export function Recover({ notice, onUnlocked }: { notice?: string; onUnlocked: (
             <Input
               ref={keyInput}
               id="secret-key"
-              className="font-mono"
+              className={cn('font-mono', error && !isPasswordError(error) && 'shake')}
               placeholder="SR1-…"
               autoFocus
               autoComplete="off"
@@ -92,6 +90,7 @@ export function Recover({ notice, onUnlocked }: { notice?: string; onUnlocked: (
             <Input
               ref={passwordInput}
               id="password"
+              className={error && isPasswordError(error) ? 'shake' : undefined}
               type="password"
               autoComplete="current-password"
               value={password}
@@ -108,8 +107,8 @@ export function Recover({ notice, onUnlocked }: { notice?: string; onUnlocked: (
             </Alert>
           )}
           <Button type="submit" size="lg" className="w-full" disabled={busy}>
-            {khatam === 'turning' && <Spinner data-icon="inline-start" aria-hidden />}
-            {khatam === 'turning' ? 'Unlocking…' : 'Unlock'}
+            {busy && <Spinner data-icon="inline-start" aria-hidden />}
+            {busy ? 'Unlocking…' : 'Unlock'}
           </Button>
         </FieldGroup>
       </form>

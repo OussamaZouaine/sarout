@@ -1,17 +1,11 @@
 import type { ReactNode, Ref } from 'react';
-import { Khatam, type KhatamState } from './Khatam';
-import { Logo } from './Logo';
+import { AppIcon, type KeyState } from './Logo';
 
 export function Gate({ children }: { children: ReactNode }) {
   return (
-    <main className="flex h-svh flex-col bg-background text-foreground">
-      <h1 className="flex items-center gap-2 px-6 pt-5 font-heading text-sm font-semibold text-muted-foreground">
-        <Logo className="size-5 text-foreground" />
-        Sarout
-      </h1>
-      <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-6 pb-16">
-        <div className="flex w-full max-w-sm flex-col gap-6">{children}</div>
-      </div>
+    <main className="flex h-svh flex-col overflow-y-auto bg-background px-6 py-8 text-foreground">
+      <h1 className="sr-only">Sarout</h1>
+      <div className="m-auto flex w-full max-w-sm flex-col gap-6">{children}</div>
     </main>
   );
 }
@@ -21,29 +15,25 @@ export function GateHeader({
   title,
   description,
   step,
-  khatam = 'still',
-  shake,
+  keyState = 'idle',
   titleRef,
 }: {
   id: string;
   title: string;
   description: ReactNode;
   step?: string;
-  khatam?: KhatamState;
-  shake?: number;
+  keyState?: KeyState;
   titleRef?: Ref<HTMLHeadingElement>;
 }) {
   return (
     <div className="flex flex-col items-center gap-2 text-center">
-      <Khatam state={khatam} shake={shake} className="mb-3 size-16" />
-      {step && (
-        <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{step}</p>
-      )}
+      <AppIcon state={keyState} className="mb-3 size-18" />
+      {step && <p className="text-sm text-muted-foreground">{step}</p>}
       <h2
         id={id}
         ref={titleRef}
         tabIndex={titleRef ? -1 : undefined}
-        className="font-heading text-2xl font-semibold text-balance outline-none"
+        className="font-heading text-2xl font-semibold tracking-tight text-balance outline-none"
       >
         {title}
       </h2>
