@@ -299,15 +299,15 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
             </button>
           ))}
         </div>
-        <button
-          type="button"
+        <Button
+          variant="ghost"
           title="Lock (Ctrl+L)"
-          onClick={() => void lock()}
-          className={cn(SIDEBAR_BUTTON, 'mt-auto')}
+          onClick={lock}
+          className={cn(SIDEBAR_BUTTON, 'mt-auto justify-start')}
         >
           <IconLock aria-hidden className="size-4" />
           Lock
-        </button>
+        </Button>
       </header>
 
       <div className="flex w-75 shrink-0 flex-col border-r">
@@ -400,16 +400,16 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
       </div>
 
       <section aria-label="Details" className="flex min-w-0 flex-1 flex-col overflow-y-auto">
-          <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-8 py-6">
-            {error && (
-              <Alert variant="destructive">
-                <IconAlertTriangle />
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
-            {detail}
-          </div>
-        </section>
+        <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-8 py-6">
+          {error && (
+            <Alert variant="destructive">
+              <IconAlertTriangle />
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
+          {detail}
+        </div>
+      </section>
 
       <p role="status" className="sr-only">
         {announce}
