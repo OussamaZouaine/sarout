@@ -1,0 +1,9 @@
+{
+  "name": "com.sarout.host",
+  "description": "Connects the Sarout extension to the Sarout desktop app",
+  "path": "sarout-host.exe",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://lcgmgikgbgkgnjcbbilbcoapgpiiiopf/"
+  ]
+}
