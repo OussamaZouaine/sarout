@@ -34,8 +34,11 @@ ul {
 }
 
 .hint {
-  margin-top: 4px;
   color: var(--muted-foreground);
+}
+
+.title + .hint {
+  margin-top: 4px;
 }
 
 .site {
