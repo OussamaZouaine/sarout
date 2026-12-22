@@ -36,7 +36,56 @@ export function Settings({
         </Button>
       </header>
       <MasterPassword busy={busy} setBusy={onBusy} />
+      <Backup />
     </article>
+  );
+}
+
+function Backup() {
+  const [savedTo, setSavedTo] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // Returning the promise keeps the ui-sdk Button pending while the dialog is open.
+  function save() {
+    setSavedTo(null);
+    setError(null);
+    const now = new Date();
+    const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+      .map((n) => String(n).padStart(2, '0'))
+      .join('-');
+    return invoke<string | null>('save_backup', { name: `sarout-backup-${date}.db` }).then(
+      setSavedTo,
+      (e: unknown) => setError(String(e)),
+    );
+  }
+
+  return (
+    <section aria-labelledby="backup-title" className="flex flex-col gap-4 border-t pt-8">
+      <div>
+        <h3 id="backup-title" className="font-heading text-base font-semibold">
+          Backup
+        </h3>
+        <p className="text-sm text-muted-foreground">
+          Saves an encrypted copy of your vault. To open it you need your Secret Key and the master
+          password you have today, so keep your emergency kit too.
+        </p>
+      </div>
+      <Button variant="outline" className="self-start" onClick={save}>
+        Save a backup…
+      </Button>
+      {savedTo && (
+        <Alert>
+          <IconCheck />
+          <AlertDescription className="break-all">Backup saved to {savedTo}</AlertDescription>
+        </Alert>
+      )}
+      {error && (
+        <Alert variant="destructive">
+          <IconAlertTriangle />
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+    </section>
   );
 }
 

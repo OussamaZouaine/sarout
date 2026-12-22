@@ -2,6 +2,7 @@
 
 mod autolock;
 mod clipboard;
+mod dialog;
 mod session;
 mod tray;
 mod window;
@@ -17,7 +18,7 @@ use sarout_core::{
     generate,
 };
 use session::Session;
-use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
+use tauri::{AppHandle, Manager, RunEvent, State, WebviewWindow, WindowEvent};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -128,6 +129,40 @@ async fn change_password(
     })
     .await
     .map_err(|e| format!("changing the master password failed: {e}"))?
+}
+
+// Returns the path written, or null if the user cancelled. The UI suggests the name because it
+// knows the local date; the path itself only ever comes from the dialog.
+#[tauri::command]
+async fn save_backup(
+    app: AppHandle,
+    window: WebviewWindow,
+    name: String,
+) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(dest) = dialog::save_backup(&window, &name) else {
+            return Ok(None);
+        };
+        app.state::<Session>().with(|v| v.backup_to(&dest))?;
+        Ok(Some(dest.display().to_string()))
+    })
+    .await
+    .map_err(|e| format!("saving the backup failed: {e}"))?
+}
+
+/// False if the user cancelled.
+#[tauri::command]
+async fn restore_backup(window: WebviewWindow) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(backup) = dialog::open_backup(&window) else {
+            return Ok(false);
+        };
+        let path = default_vault_path().ok_or("APPDATA is not set")?;
+        let key_store = DpapiKeyStore::default_location().map_err(|e| e.to_string())?;
+        session::restore(&backup, &path, &key_store).map(|()| true)
+    })
+    .await
+    .map_err(|e| format!("restoring the backup failed: {e}"))?
 }
 
 #[tauri::command]
@@ -266,6 +301,8 @@ fn main() {
             secret_key_typed,
             recover,
             change_password,
+            save_backup,
+            restore_backup,
             lock,
             lock_reason,
             confirm_kit_saved,
