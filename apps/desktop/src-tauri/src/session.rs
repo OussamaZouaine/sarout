@@ -310,6 +310,25 @@ pub fn change_password(
     Ok(())
 }
 
+pub fn restore(backup: &Path, path: &Path, key_store: &dyn SecretKeyStore) -> Result<(), String> {
+    let stored = match key_store.load() {
+        Ok(key) => key,
+        // Recovery asks for the key and moves the unreadable file away.
+        Err(Error::UnreadableSecretKey) => None,
+        Err(e) => return Err(e.to_string()),
+    };
+    match LockedVault::restore(backup, path, stored.as_ref()) {
+        Ok(_) => Ok(()),
+        // Installing it would lock the user out: the app only asks for a key when none is stored.
+        Err(Error::WrongSecretKey) => Err(
+            "this backup needs a different Secret Key than the one on this PC. \
+             To use it, move secret.key out of %APPDATA%\\Sarout, then restore again."
+                .into(),
+        ),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 pub fn needs_secret_key(key_store: &dyn SecretKeyStore) -> bool {
     matches!(key_store.load(), Ok(None) | Err(Error::UnreadableSecretKey))
 }
@@ -675,6 +694,38 @@ mod tests {
         assert!(change_password(&session, &path, PASSWORD, new, &locking, FAST_KDF).is_err());
 
         assert!(unlock(&path, PASSWORD, &keys, FAST_KDF).is_ok());
+    }
+
+    #[test]
+    fn restore_on_a_new_device_leads_to_recovery() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.db");
+        let keys = MemoryKeyStore::default();
+        let (vault, kit) = create(&path, PASSWORD, &keys, FAST_KDF).unwrap();
+        let backup = dir.path().join("backup.db");
+        vault.backup_to(&backup).unwrap();
+
+        let restored = dir.path().join("new").join("vault.db");
+        let other = MemoryKeyStore::default();
+        other.save(&SecretKey::generate().unwrap()).unwrap();
+        let err = restore(&backup, &restored, &other).unwrap_err();
+        assert!(err.contains("secret.key"));
+        assert!(!restored.exists());
+
+        let empty = MemoryKeyStore::default();
+        restore(&backup, &restored, &empty).unwrap();
+        assert!(needs_secret_key(&empty));
+        let session = Session::default();
+        recover(
+            session.begin_open(),
+            &restored,
+            PASSWORD,
+            &kit,
+            &empty,
+            FAST_KDF,
+        )
+        .unwrap();
+        assert!(session.is_unlocked());
     }
 
     #[test]

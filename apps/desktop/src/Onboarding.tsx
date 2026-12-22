@@ -11,7 +11,13 @@ import { GateHeader } from './Gate';
 
 type Step = { kind: 'form' } | { kind: 'creating' } | { kind: 'kit'; kit: string };
 
-export function Onboarding({ onDone }: { onDone: () => void }) {
+export function Onboarding({
+  onDone,
+  onRestored,
+}: {
+  onDone: () => void;
+  onRestored: () => void;
+}) {
   const [step, setStep] = useState<Step>({ kind: 'form' });
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -53,6 +59,17 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
       refocusPassword.current = true;
       setStep({ kind: 'form' });
     }
+  }
+
+  // Returning the promise keeps the ui-sdk Button pending while the dialog is open.
+  function restore() {
+    setError(null);
+    return invoke<boolean>('restore_backup').then(
+      (restored) => {
+        if (restored) onRestored();
+      },
+      (e: unknown) => setError(String(e)),
+    );
   }
 
   if (step.kind === 'kit') {
@@ -109,6 +126,9 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           <Button type="submit" size="lg" className="w-full" disabled={creating}>
             {creating && <Spinner data-icon="inline-start" aria-hidden />}
             {creating ? 'Creating…' : 'Create vault'}
+          </Button>
+          <Button type="button" variant="ghost" className="w-full" disabled={creating} onClick={restore}>
+            Restore from a backup…
           </Button>
         </FieldGroup>
       </form>

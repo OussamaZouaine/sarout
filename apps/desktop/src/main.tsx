@@ -1,6 +1,6 @@
 import { IconAlertTriangle } from '@tabler/icons-react';
 import { invoke } from '@tauri-apps/api/core';
-import { StrictMode, useEffect, useState } from 'react';
+import { StrictMode, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Spinner } from '@/components/ui/spinner';
@@ -41,7 +41,7 @@ type Screen =
 function App() {
   const [screen, setScreen] = useState<Screen>({ kind: 'loading' });
 
-  useEffect(() => {
+  const start = useCallback(() => {
     // Every lock destroys this window and opens a new one, which starts here. A page reload (F5)
     // does too while the backend may still hold the unlocked vault, so lock first.
     invoke('lock')
@@ -53,6 +53,7 @@ function App() {
       })
       .catch((e: unknown) => setScreen({ kind: 'error', message: String(e) }));
   }, []);
+  useEffect(start, [start]);
 
   const unlocked = () => setScreen({ kind: 'unlocked' });
   let body;
@@ -71,7 +72,7 @@ function App() {
       break;
     case 'onboarding':
       // create_vault keeps the new vault unlocked, so onboarding ends in the vault.
-      body = <Onboarding onDone={unlocked} />;
+      body = <Onboarding onDone={unlocked} onRestored={start} />;
       break;
     case 'locked':
       body = (
