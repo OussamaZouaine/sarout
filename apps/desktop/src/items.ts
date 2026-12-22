@@ -23,7 +23,8 @@ export type ItemData = Login | Note;
 
 export type ItemSummary = {
   id: string;
-  kind: 'login' | 'note';
+  // 'unreadable': the row is damaged or from a newer version; only its id and date are known.
+  kind: 'login' | 'note' | 'unreadable';
   title: string;
   subtitle: string;
   has_password: boolean;
