@@ -1,14 +1,17 @@
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 
-import { fillLogin, findLoginFrames, onLoginFrame } from '../frames';
+import {
+  fillLogin,
+  findLoginFrames,
+  type FrameMessage,
+  onFrameMessage,
+  type Pick,
+} from '../frames';
 import { HOST_NAME } from '../identity';
 import { listLogins } from '../logins';
 
-type Request =
-  | { type: 'list_logins' }
-  | { type: 'fill'; origin: string; item_id: string }
-  | { type: 'login_frame' };
+type Request = { type: 'list_logins' } | ({ type: 'fill' } & Pick) | { type: FrameMessage };
 
 export default defineBackground(() => {
   browser.runtime.onMessage.addListener((request: Request, sender, respond) => {
@@ -22,26 +25,28 @@ export default defineBackground(() => {
   });
 });
 
-async function answer(request: Request, sender: Parameters<typeof onLoginFrame>[0]) {
-  if (request.type === 'login_frame') return onLoginFrame(sender);
+async function answer(request: Request, sender: Parameters<typeof onFrameMessage>[1]) {
+  if (request.type === 'login_frame' || request.type === 'want_login') {
+    return onFrameMessage(request.type, sender);
+  }
   // Content scripts can send messages too, and only the user's click in the popup may fill.
   if (sender.url !== browser.runtime.getURL('/popup.html')) return;
 
   const [tab] = await browser.tabs.query({ active: true, lastFocusedWindow: true });
+  const tabId = tab?.id;
   if (request.type === 'fill') {
-    if (tab?.id === undefined) return { error: 'no_fields' };
-    return fillLogin(tab.id, request, inject('/fill-login.js'), ask);
+    if (tabId === undefined) return { error: 'no_fields' };
+    const inject = (frame: number) => run('/fill-login.js', { tabId, frameIds: [frame] });
+    return fillLogin(tabId, request, inject, ask);
   }
-  const frames = tab?.id === undefined ? [] : await findLoginFrames(tab.id, inject('/find-login.js'));
-  return listLogins(tab?.url, frames, ask);
+  const find = () => run('/find-login.js', { tabId: tabId ?? -1, allFrames: true });
+  return listLogins(tab?.url, await findLoginFrames(tabId ?? -1, find), ask);
 }
 
 const ask = (request: object) => browser.runtime.sendNativeMessage(HOST_NAME, request);
 
 // `injectImmediately`: otherwise one frame that never finishes loading holds up all of them.
-const inject = (file: '/fill-login.js' | '/find-login.js') => (tabId: number) =>
-  browser.scripting.executeScript({
-    target: { tabId, allFrames: true },
-    files: [file],
-    injectImmediately: true,
-  });
+const run = (
+  file: '/fill-login.js' | '/find-login.js',
+  target: Parameters<typeof browser.scripting.executeScript>[0]['target'],
+) => browser.scripting.executeScript({ target, files: [file], injectImmediately: true });
