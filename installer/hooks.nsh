@@ -13,7 +13,18 @@
   ${EndIf}
 !macroend
 
+; Leaves alone a key that points at another install or a debug build.
+!macro RemoveKeyIfOurs parent manifest
+  ReadRegStr $R0 HKCU "${parent}\${HOST_KEY}" ""
+  ${If} $R0 == "$INSTDIR\${manifest}"
+    DeleteRegKey HKCU "${parent}\${HOST_KEY}"
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
+  ; Without the keys, a browser that lost its host can't start the old one again before the copy.
+  DeleteRegKey HKCU "Software\Google\Chrome\${HOST_KEY}"
+  DeleteRegKey HKCU "Software\Mozilla\${HOST_KEY}"
   !insertmacro StopHost
   ; From the app's own build folder, so the two always come from the same build.
   File "/oname=$INSTDIR\sarout-host.exe" "${MAINBINARYSRCPATH}\..\sarout-host.exe"
@@ -21,9 +32,12 @@
   WriteRegStr HKCU "Software\Mozilla\${HOST_KEY}" "" "$INSTDIR\com.sarout.host.firefox.json"
 !macroend
 
-!macro NSIS_HOOK_PREUNINSTALL
-  DeleteRegKey HKCU "Software\Google\Chrome\${HOST_KEY}"
-  DeleteRegKey HKCU "Software\Mozilla\${HOST_KEY}"
+; Not PREUNINSTALL: that runs before the "Sarout is running" prompt, where the user can still cancel.
+!macro NSIS_HOOK_POSTUNINSTALL
+  !insertmacro RemoveKeyIfOurs "Software\Google\Chrome" "com.sarout.host.chrome.json"
+  !insertmacro RemoveKeyIfOurs "Software\Mozilla" "com.sarout.host.firefox.json"
   !insertmacro StopHost
   Delete "$INSTDIR\sarout-host.exe"
+  ; Tauri's own attempt failed while the host was still in there.
+  RMDir "$INSTDIR"
 !macroend
