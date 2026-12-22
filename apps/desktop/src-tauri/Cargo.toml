@@ -12,7 +12,6 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 sarout-core = { path = "../../../crates/sarout-core" }
-rfd = { version = "0.18.0", default-features = false }
 serde = { version = "1.0.230", features = ["derive"] }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2.5.5"
@@ -20,6 +19,7 @@ uuid = "1.29.3"
 zeroize = { version = "1.9.2", features = ["serde"] }
 
 [target."cfg(windows)".dependencies]
+rfd = { version = "0.18.0", default-features = false }
 windows = { version = "0.101.0", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",

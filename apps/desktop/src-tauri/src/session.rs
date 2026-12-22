@@ -701,9 +701,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("vault.db");
         let keys = MemoryKeyStore::default();
-        let (vault, kit) = create(&path, PASSWORD, &keys, FAST_KDF).unwrap();
+        let (_, kit) = create(&path, PASSWORD, &keys, FAST_KDF).unwrap();
         let backup = dir.path().join("backup.db");
-        vault.backup_to(&backup).unwrap();
+        LockedVault::open(&path)
+            .and_then(|vault| vault.backup_to(&backup))
+            .unwrap();
 
         let restored = dir.path().join("new").join("vault.db");
         let other = MemoryKeyStore::default();
