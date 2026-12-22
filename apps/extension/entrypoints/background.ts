@@ -8,7 +8,12 @@ export default defineBackground(() => {
   browser.runtime.onMessage.addListener((message, sender, respond) => {
     // Content scripts can send messages too, and a page must not learn which logins it has.
     if (sender.url !== browser.runtime.getURL('/popup.html') || message !== 'list_logins') return;
-    void currentTabLogins().then(respond);
+    currentTabLogins()
+      .catch((e: unknown) => {
+        console.error(e);
+        return { site: '', error: 'internal' };
+      })
+      .then(respond);
     return true;
   });
 });
