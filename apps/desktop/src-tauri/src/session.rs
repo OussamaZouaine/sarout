@@ -108,8 +108,9 @@ pub struct ItemSummary {
 }
 
 pub fn summaries(vault: &UnlockedVault) -> Result<Vec<ItemSummary>, Error> {
-    let mut list: Vec<_> = vault
-        .list_items()?
+    let listing = vault.list_items()?;
+    let mut list: Vec<_> = listing
+        .items
         .into_iter()
         .map(|item| {
             let (kind, subtitle, has_password) = match &item.data {
@@ -125,6 +126,14 @@ pub fn summaries(vault: &UnlockedVault) -> Result<Vec<ItemSummary>, Error> {
                 updated_at: item.updated_at,
             }
         })
+        .chain(listing.unreadable.into_iter().map(|item| ItemSummary {
+            id: item.id,
+            kind: "unreadable",
+            title: String::new(),
+            subtitle: String::new(),
+            has_password: false,
+            updated_at: item.updated_at.unwrap_or(0),
+        }))
         .collect();
     list.sort_by_cached_key(|s| s.title.to_lowercase());
     Ok(list)

@@ -16,7 +16,7 @@ pub use account::{
 pub use crypto::KdfParams;
 pub use error::{Error, Result};
 pub use generator::{CharacterOptions, GeneratorOptions, PassphraseOptions, generate};
-pub use item::{Item, ItemData, Login, Note, PasswordChange};
+pub use item::{Item, ItemData, Listing, Login, Note, PasswordChange, UnreadableItem};
 #[cfg(windows)]
 pub use keystore::DpapiKeyStore;
 pub use keystore::{MemoryKeyStore, SecretKeyStore};

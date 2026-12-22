@@ -92,6 +92,20 @@ pub struct Item {
     pub data: ItemData,
 }
 
+/// A live row that doesn't decrypt or parse: damaged, or written by a newer Sarout version.
+#[derive(Clone, Debug)]
+pub struct UnreadableItem {
+    /// As stored, because the id itself may be the damaged part.
+    pub id: String,
+    pub updated_at: Option<i64>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Listing {
+    pub items: Vec<Item>,
+    pub unreadable: Vec<UnreadableItem>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

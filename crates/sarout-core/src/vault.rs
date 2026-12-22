@@ -11,7 +11,7 @@ use crate::crypto::{
     self, KdfParams, Key, SALT_LEN, SUITE_1, aad_item, aad_vault_key, aad_vault_name,
 };
 use crate::error::{Error, Result};
-use crate::item::{Item, ItemData, PasswordChange};
+use crate::item::{Item, ItemData, Listing, PasswordChange, UnreadableItem};
 use crate::secret_key::SecretKey;
 
 const FORMAT_VERSION: i64 = 1;
@@ -309,20 +309,30 @@ impl UnlockedVault {
         self.decrypt(id, row)
     }
 
-    /// Every live item, oldest first. Fails on the first item that does not decrypt.
-    pub fn list_items(&self) -> Result<Vec<Item>> {
+    /// Every live item, oldest first. Items that can't be read are listed apart, so one damaged row
+    /// doesn't hide the others.
+    pub fn list_items(&self) -> Result<Listing> {
         let mut stmt = self.conn.prepare(
             "SELECT id, vault_id, suite, revision, updated_at, deleted, nonce, ciphertext
              FROM items WHERE deleted = 0 ORDER BY rowid",
         )?;
-        let rows = stmt
-            .query_map([], |r| {
-                Ok((r.get::<_, String>(0)?, ItemRow::from_row_at(r, 1)?))
-            })?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
-        rows.into_iter()
-            .map(|(id, row)| self.decrypt(parse_uuid(&id)?, row))
-            .collect()
+        let mut listing = Listing::default();
+        let mut rows = stmt.query([])?;
+        // An error from next() is the database failing, not one row, so it still fails the listing.
+        while let Some(r) = rows.next()? {
+            let id: String = r.get(0).unwrap_or_default();
+            let item = ItemRow::from_row_at(r, 1)
+                .map_err(Error::from)
+                .and_then(|row| self.decrypt(parse_uuid(&id)?, row));
+            match item {
+                Ok(item) => listing.items.push(item),
+                Err(_) => listing.unreadable.push(UnreadableItem {
+                    id,
+                    updated_at: r.get(4).ok(),
+                }),
+            }
+        }
+        Ok(listing)
     }
 
     /// Replaces an item's data and bumps its revision. A changed login password is kept in its history.
@@ -669,11 +679,11 @@ mod tests {
         let mut f = fixture();
         let a = f.vault.add_item(f.vault_id, &login("A", "pw-a")).unwrap();
         let b = f.vault.add_item(f.vault_id, &note("B")).unwrap();
-        let before = f.vault.list_items().unwrap();
+        let before = f.vault.list_items().unwrap().items;
 
         let locked = f.vault.lock();
         let reopened = locked.unlock(PASSWORD, &f.secret_key, &TEST_KDF).unwrap();
-        let after = reopened.list_items().unwrap();
+        let after = reopened.list_items().unwrap().items;
 
         assert_eq!(after.len(), 2);
         assert_eq!(after.iter().map(|i| i.id).collect::<Vec<_>>(), vec![a, b]);
@@ -730,7 +740,39 @@ mod tests {
         );
         assert!(matches!(f.vault.get_item(a), Err(Error::ItemCorrupted(id)) if id == a));
         assert!(matches!(f.vault.get_item(b), Err(Error::ItemCorrupted(id)) if id == b));
-        assert!(f.vault.list_items().is_err());
+    }
+
+    #[test]
+    fn list_keeps_readable_items_and_reports_the_rest() {
+        let mut f = fixture();
+        let [first, bad_nonce, bad_type, bad_suite, bad_id, last] =
+            ["first", "nonce", "type", "suite", "id", "last"]
+                .map(|title| f.vault.add_item(f.vault_id, &login(title, "pw")).unwrap());
+        sql(
+            &f,
+            &format!(
+                "UPDATE items SET nonce = zeroblob(24) WHERE id = '{bad_nonce}';
+                 UPDATE items SET revision = 'x' WHERE id = '{bad_type}';
+                 UPDATE items SET suite = 99 WHERE id = '{bad_suite}';
+                 UPDATE items SET id = 'not-a-uuid' WHERE id = '{bad_id}';"
+            ),
+        );
+
+        let listing = f.vault.list_items().unwrap();
+
+        let readable: Vec<Uuid> = listing.items.iter().map(|i| i.id).collect();
+        assert_eq!(readable, [first, last]);
+        let unreadable: Vec<&str> = listing.unreadable.iter().map(|i| i.id.as_str()).collect();
+        assert_eq!(
+            unreadable,
+            [
+                bad_nonce.to_string().as_str(),
+                bad_type.to_string().as_str(),
+                bad_suite.to_string().as_str(),
+                "not-a-uuid"
+            ]
+        );
+        assert!(listing.unreadable.iter().all(|i| i.updated_at.is_some()));
     }
 
     #[test]
@@ -864,7 +906,8 @@ mod tests {
         f.vault.delete_item(a).unwrap();
 
         assert!(matches!(f.vault.get_item(a), Err(Error::ItemNotFound(_))));
-        assert!(f.vault.list_items().unwrap().is_empty());
+        let listing = f.vault.list_items().unwrap();
+        assert!(listing.items.is_empty() && listing.unreadable.is_empty());
         assert!(matches!(
             f.vault.delete_item(a),
             Err(Error::ItemNotFound(_))
@@ -892,7 +935,8 @@ mod tests {
             &format!("UPDATE items SET nonce = zeroblob(24) WHERE id = '{a}'"),
         );
         f.vault.delete_item(a).unwrap();
-        assert!(f.vault.list_items().unwrap().is_empty());
+        let listing = f.vault.list_items().unwrap();
+        assert!(listing.items.is_empty() && listing.unreadable.is_empty());
     }
 
     #[test]
