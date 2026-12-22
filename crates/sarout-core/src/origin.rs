@@ -25,7 +25,7 @@ impl PagePolicy {
 pub struct Site(String);
 
 impl Site {
-    /// `url` must come from the browser (`sender.tab.url` / `sender.origin`), never from a content script.
+    /// `url` must come from the browser (`sender.url` / `sender.origin`), never from a content script.
     pub fn from_page_url(url: &str, policy: PagePolicy) -> Result<Self> {
         let url = Url::parse(url).map_err(|_| Error::UnsupportedPage("not a valid URL"))?;
         let host = url

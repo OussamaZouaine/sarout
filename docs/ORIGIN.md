@@ -1,6 +1,6 @@
 # Sarout origin matching spec
 
-This decides which saved logins a page may see. It runs in the Rust core (`crates/sarout-core/src/origin.rs`), never in the extension, and the page URL always comes from the browser (`sender.tab.url` / `sender.origin`), never from a content script ([PLAN.md section 3](PLAN.md#3-security-rules-apply-in-every-phase), rules 5 and 6).
+This decides which saved logins a page may see. It runs in the Rust core (`crates/sarout-core/src/origin.rs`), never in the extension, and the page URL always comes from the browser (`sender.url` / `sender.origin`), never from a content script ([PLAN.md section 3](PLAN.md#3-security-rules-apply-in-every-phase), rules 5 and 6).
 
 ## Site
 
@@ -16,6 +16,8 @@ A URL's **site** is its registrable domain (eTLD+1) under the Public Suffix List
 ## Page URL
 
 The page must be `https`. With the dev policy (debug builds of the desktop app), `http` is also allowed when the host is loopback (`localhost`, `127.0.0.1`, `[::1]`). Anything else (`http` on the internet, `file:`, `data:`, extension pages) is refused with an error, so nothing is listed or filled.
+
+In an iframe, the page is the **frame**, not the top tab: the frame's site receives the password. A login saved for `github.com` is offered in a `github.com` frame on any tab, and a `github.com` tab's login is never offered to a frame from another site.
 
 ## Saved URLs
 
