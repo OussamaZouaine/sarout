@@ -80,4 +80,4 @@ The browser finds the host through a per-user registry key that names a manifest
 | Chrome | `Google\Chrome\NativeMessagingHosts\com.sarout.host` | the ID of `CHROME_KEY` in `apps/extension/identity.ts` |
 | Firefox | `Mozilla\NativeMessagingHosts\com.sarout.host` | `FIREFOX_ID` in the same file |
 
-`CHROME_KEY` is a public key, and it gives builds loaded from disk a fixed ID. The private half is not in the repository: whoever holds it can sign a packaged extension that the host accepts. If the Chrome Web Store assigns another ID, add it to `allowed_origins`.
+`CHROME_KEY` is a public key, and it gives builds loaded from disk a fixed ID. The private half is not in the repository: whoever holds it can sign a packaged extension that the host accepts. For the Chrome Web Store, check first whether it accepts a manifest with `key` (it may have to be left out of the uploaded package), and add the ID it assigns to `allowed_origins`.
