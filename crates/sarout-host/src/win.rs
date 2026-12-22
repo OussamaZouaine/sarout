@@ -31,13 +31,12 @@ pub fn pipe_name() -> io::Result<String> {
     Ok(format!(r"\\.\pipe\sarout-{}", user_sid()?))
 }
 
-/// Where `name` is installed: next to the running executable.
 pub fn beside_me(name: &str) -> io::Result<PathBuf> {
     let me = std::env::current_exe()?;
     Ok(me.parent().ok_or(io::ErrorKind::NotFound)?.join(name))
 }
 
-/// Connects to the app, failing unless the process serving the pipe is `server`.
+/// Fails unless the process serving the pipe is `server`.
 pub fn connect(pipe: &str, server: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options
@@ -126,7 +125,6 @@ fn user_sid() -> io::Result<String> {
     }
 }
 
-/// An access list naming the current user and nobody else.
 pub struct OwnerOnly(SECURITY_ATTRIBUTES);
 
 // SAFETY: it owns its descriptor, which nothing changes after `new`.
