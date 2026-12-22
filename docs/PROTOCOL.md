@@ -42,6 +42,8 @@ A request is one JSON object with an `id` (number or string), a `type` and the t
 
 `url` is the address of the **frame that will be filled** (`sender.url` / `sender.origin` in the background script), never a value from a content script. An iframe login therefore matches the frame's site, not the tab's, because the frame's site receives the password. Matching is defined in [ORIGIN.md](ORIGIN.md).
 
+The popup has no sending frame. For its `list_logins`, the background script reads the active tab's address from the browser and sends only its origin.
+
 ## Errors
 
 | `error` | Meaning |

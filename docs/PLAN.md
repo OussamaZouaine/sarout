@@ -173,7 +173,7 @@ Types for v1: `login`, `note`. Later: `card`, `identity`.
 | `generate` | `{length?, classes?, passphrase?, max_length?}` | `{password}` |
 | `lock` | – | `{ok}` |
 
-Every request carries an `id`; responses echo it. If the vault is locked, the response is `{error: "locked"}` and the extension shows "Unlock Sarout". `url` is always filled in by the background script from the sending frame.
+Every request carries an `id`; responses echo it. If the vault is locked, the response is `{error: "locked"}` and the extension shows "Unlock Sarout". `url` is always filled in by the background script, from the sending frame (or from the active tab, for the popup's list).
 
 **Windows registration** (`installer/`, details in [PROTOCOL.md](PROTOCOL.md#registration)):
 - Chrome: `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.sarout.host` → manifest with `allowed_origins: ["chrome-extension://<id>/"]`
