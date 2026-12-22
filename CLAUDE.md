@@ -4,7 +4,7 @@ Local-first password manager for Windows: Rust core + Tauri desktop app + one WX
 
 ## Layout
 
-- `crates/sarout-core` (lib), `crates/sarout-cli` (bin `sarout`), `crates/sarout-host` (bin `sarout-host`): Cargo workspace, edition 2024
+- `crates/sarout-core` (lib), `crates/sarout-cli` (bin `sarout`), `crates/sarout-host` (lib + bin `sarout-host`): Cargo workspace, edition 2024
 - `apps/extension`: WXT + TypeScript, in the root pnpm workspace (`pnpm-workspace.yaml`)
 - `apps/desktop`: Tauri v2 + React/Vite (Phase 2); `src-tauri` is a Cargo workspace member. Run it with `pnpm tauri dev` from `apps/desktop` (port 1420, first build ~2 min)
 - Desktop UI: shadcn/ui on the `ui-sdk` base (preset `b27GdSD2`: rhea, Tabler icons via `@tabler/icons-react`; `index.css` sets pure greys with one blue, and native Segoe UI Variable / Cascadia Mono instead of Geist), Tailwind v4, `@/` = `src/`. Build screens from `src/components/ui/*`; add more with `pnpm dlx shadcn@latest add <name>` run from `apps/desktop` (the CLI refuses the monorepo root). UI SDK specifics (`render` not `asChild`, no providers, `onValueChange`/`onCheckedChange`): the `shadcn` skill's `rules/ui-sdk.md` and `node_modules/@ui-sdk/react/docs/`. Dark mode is the `.dark` class, toggled from the OS theme in `main.tsx`. Logo (key with an eight-point star hole): `public/logo.svg` (white on a blue gradient tile, hex because the icon generator renders it; favicon), `src/Logo.tsx` (`Logo`, the bare key in currentColor; `AppIcon`, the tile with the animated key on gate screens; same paths); `src-tauri/icons/` is generated from it (`pnpm tauri icon public/logo.svg`, then drop the `ios/` and `android/` folders).
@@ -37,6 +37,7 @@ pnpm install && pnpm lint && pnpm test
 - `pnpm-workspace.yaml` sets `allowBuilds: esbuild: false`: pnpm 11 fails install on unreviewed build scripts, and esbuild's is not needed.
 - Tauri capabilities (`src-tauri/capabilities/default.json`) grant no plugin permissions; the UI only calls our own commands.
 - Tauri commands that run Argon2 must be `async` + `spawn_blocking`: sync commands run on the main thread and freeze the window. The dev profile builds `argon2`/`blake2` at opt-level 3 (KDF 9.8 s → 0.5 s).
+- To QA while the installed app is running, build with `TAURI_CONFIG='{"identifier":"dev.sarout.qa"}'` (rebuild without it after, and delete `%LOCALAPPDATA%\dev.sarout.qa`).
 - QA the desktop app with `APPDATA` set to a temp dir (never the real profile) and `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`, then drive the page over CDP (`http://127.0.0.1:9222/json`). Vite HMR works under the strict CSP. Quit any running Sarout (tray → Quit) first: single-instance goes by app identifier, not `APPDATA`, so a dev run hands off to it and exits.
 - CI actions are pinned to commit SHAs; Dependabot bumps them.
 - Core tests use `crypto::TEST_KDF` (8 KiB, 1 pass): real Argon2 parameters make debug-build tests take minutes.
@@ -44,6 +45,8 @@ pnpm install && pnpm lint && pnpm test
 - `gh` is installed at `C:\Program Files\GitHub CLI\gh.exe`; older shells may not have it on PATH. In Windows PowerShell 5.1, pass PR bodies with `--body-file`: a `--body` containing double quotes gets split into extra arguments.
 
 ## State (2026-12-22)
+
+- v0.2.0 is published. Phase 3 (browser autofill) slice 1: the desktop named-pipe server (`src-tauri/src/ipc.rs`) and `sarout-host` (framing, forwarding and the Windows pipe checks in `crates/sarout-host`); spec in `docs/PROTOCOL.md`. Next slices: installer registry keys and manifests (the installer must also ship `sarout-host.exe` next to `sarout-desktop.exe`), extension popup, fill button. Phase 4 decides: save-before-submit vs the save prompt, and where generator history lives.
 
 - Phase 0 and Phase 1 slice 1 (`docs/CRYPTO.md`) are merged. `main` is protected (PRs only, CI `rust` + `extension` required, linear history, applies to admins too). Secret scanning + push protection, Dependabot alerts + security updates and private vulnerability reporting are on.
 - Phase 1 slice 2 (crypto + vault core in `crates/sarout-core`) is merged (PR #2). Public API: `LockedVault`/`UnlockedVault`, `SecretKey`, `SecretKeyStore` (`MemoryKeyStore`, `DpapiKeyStore`), `ItemData`. Argon2 defaults are t = 8 (~0.5 s).
@@ -55,4 +58,3 @@ pnpm install && pnpm lint && pnpm test
 - Preview release (v0.1.0): the version lives only in the root `Cargo.toml`; a `v*` tag on `main` makes `.github/workflows/release.yml` build the unsigned NSIS installer and draft a pre-release, which the user publishes. `NOTICE` ships with it (update it when `deny.toml` gains an MPL crate). Open: no full third-party license list, no code signing. v0.2.0: unreadable items no longer hide the list (`docs/notes/desktop-items.md`); master password change, backup and restore (`docs/notes/desktop-backup.md`, file dialogs via `rfd` from Rust).
 - Workflow per slice: branch from `main` → small commits → pre-push review (Opus subagent, `code-review` medium) → fix findings in own commits → `gh pr create` → watch CI → user merges (rebase merge, delete branch).
 - Core invariants to keep: writes of new files go through a temp file + `persist_noclobber`; `update_item` keeps stored password history and unknown `extra` fields.
-- Still open, needed before Phases 3-4: which origin an iframe login matches (frame or top tab), and how "save generated password before submit" fits with `save_login`'s user prompt and where generator history lives.
