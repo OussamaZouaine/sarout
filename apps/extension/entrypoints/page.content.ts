@@ -5,7 +5,7 @@ import { browser } from 'wxt/browser';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 
 import { submission } from '../capture';
-import { allInputs, isDisplayed, shadowOf } from '../fields';
+import { actedOn, allInputs, isDisplayed } from '../fields';
 import { inlineMenu } from '../inline';
 import { type Overlay, overlay } from '../overlay';
 
@@ -31,17 +31,6 @@ const asTyped = (input: HTMLInputElement) =>
         value: input.value,
       }
     : input;
-
-/** The element acted on: the event only names the host of a shadow root. */
-function actedOn(event: Event) {
-  let target = event.composedPath()[0];
-  while (target instanceof Element) {
-    const inner = shadowOf(target)?.activeElement;
-    if (!inner) break;
-    target = inner;
-  }
-  return target;
-}
 
 /** The form that `event` submits, `null` for fields outside any form, else `undefined`. */
 function submittedForm(event: Event): HTMLFormElement | null | undefined {
