@@ -7,6 +7,7 @@ import { browser } from 'wxt/browser';
 import {
   actedOn,
   allInputs,
+  elementAt,
   fillField,
   findReachableFields,
   isDisplayed,
@@ -36,13 +37,32 @@ function kindOf(field: HTMLInputElement): Kind | undefined {
   return field === username && (password || !newPasswords.length) ? 'login' : undefined;
 }
 
+/** The element around `element`, through shadow roots. */
+const around = (element: Element): Element | null =>
+  element.parentElement ?? (element.getRootNode() as Partial<ShadowRoot>).host ?? null;
+
+function modalAround(field: Element) {
+  for (let at: Element | null = field; at; at = around(at)) {
+    if (at.matches('dialog:modal')) return at;
+  }
+  return undefined;
+}
+
 /** Whether the page has the menu where the user can see it: a click on it was really meant. */
 function inSight(host: HTMLElement) {
-  const { left, top, width, height } = host.getBoundingClientRect();
-  return (
-    host.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
-    document.elementFromPoint(left + width / 2, top + height / 2) === host
+  if (!host.checkVisibility({ visibilityProperty: true })) return false;
+  let opacity = 1;
+  for (let at: Element | null = host; at; at = around(at)) {
+    opacity *= Number(getComputedStyle(at).opacity);
+  }
+  // The middle of the part inside the frame: a small frame cuts the menu off.
+  const { left, right, top, bottom } = host.getBoundingClientRect();
+  const hit = elementAt(
+    (Math.max(left, 0) + Math.min(right, innerWidth)) / 2,
+    (Math.max(top, 0) + Math.min(bottom, innerHeight)) / 2,
   );
+  // `elementAt` goes on into the menu's own shadow root.
+  return opacity >= 0.9 && !!hit && (hit === host || around(hit) === host);
 }
 
 export function inlineMenu() {
@@ -55,14 +75,20 @@ export function inlineMenu() {
     let chosen = false;
     let wantFocus = focus;
 
+    // A page that swaps its view takes the field along without any event to close on.
+    const gone = new IntersectionObserver((entries) => {
+      if (entries.at(-1)?.isIntersecting === false) close();
+    });
+    gone.observe(field);
     const hide = () => {
+      gone.disconnect();
       menu?.remove();
       menu = undefined;
     };
     const close = () => {
       hide();
       port.disconnect();
-      if (open?.field === field) open = undefined;
+      if (open === mine) open = undefined;
     };
     const place = (height: number) => {
       const box = field.getBoundingClientRect();
@@ -79,27 +105,35 @@ export function inlineMenu() {
     };
     const focusMenu = () => {
       wantFocus = !menu;
-      menu?.frame.focus();
+      // Later: Firefox ignores it while the key press is still being handled.
+      setTimeout(() => menu?.frame.focus());
     };
-    open = { field, close, focus: focusMenu };
+    const mine = { field, close, focus: focusMenu };
+    open = mine;
     port.onDisconnect.addListener(close);
 
     port.onMessage.addListener((raw: unknown) => {
       const message = raw as FromBackground;
       if (message.type === 'open') {
-        menu = overlay(browser.runtime.getURL(`/menu.html#${message.token}`), 'Sarout');
+        const url = browser.runtime.getURL(`/menu.html#${message.token}`);
+        menu = overlay(url, 'Sarout', modalAround(field));
         // No height until the page says how tall it is.
         place(0);
         if (wantFocus) menu.frame.addEventListener('load', focusMenu, { once: true });
       } else if (message.type === 'size') {
         place(message.height);
       } else if (message.type === 'chosen') {
+        // A double click picks twice.
+        if (chosen) return;
         if (!menu || !inSight(menu.host)) return close();
         chosen = true;
         hide();
         // Filling scrolls the page, which must not close the menu's port under it.
-        if (open?.field === field) open = undefined;
-        void ready(field, kind).then((ok) => (ok ? port.postMessage({ type: 'want' }) : close()));
+        if (open === mine) open = undefined;
+        // Before the password is asked for: it should not reach a page that has no use for it.
+        void isReachable(field).then((ok) =>
+          ok && isDisplayed(field) ? port.postMessage({ type: 'want' }) : close(),
+        );
       } else if (message.type === 'fill') {
         if (chosen) void fill(field, kind, message);
         close();
@@ -108,14 +142,15 @@ export function inlineMenu() {
         if (message.type === 'close') field.focus();
       }
     });
-    port.postMessage({ type: 'open', kind, maxLength: field.maxLength >= 4 ? field.maxLength : undefined });
+    const maxLength = field.maxLength >= 4 ? field.maxLength : undefined;
+    port.postMessage({ type: 'open', kind, maxLength });
   }
 
   function onAct(event: Event) {
     if (!event.isTrusted) return;
     const target = actedOn(event);
     if (event instanceof KeyboardEvent) {
-      if (event.key === 'Escape' || event.key === 'Tab') return void open?.close();
+      if (['Escape', 'Tab', 'Enter'].includes(event.key)) return void open?.close();
       if (event.key !== 'ArrowDown') return;
       if (open && target === open.field) {
         event.preventDefault();
@@ -139,11 +174,6 @@ export function inlineMenu() {
   );
   // Rather than chase the field around the page.
   for (const type of ['scroll', 'resize']) window.addEventListener(type, () => open?.close(), true);
-}
-
-/** Whether the field the menu was opened on can still be filled. */
-async function ready(field: HTMLInputElement, kind: Kind) {
-  return kind === 'signup' ? isDisplayed(field) && isReachable(field) : true;
 }
 
 async function fill(

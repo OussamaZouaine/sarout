@@ -16,7 +16,8 @@ const HOST_STYLE = [
   .map((rule) => `${rule} !important`)
   .join(';');
 
-export function overlay(url: string, title: string) {
+/** `parent`: a modal dialog leaves everything outside it inert. */
+export function overlay(url: string, title: string, parent: Element = document.documentElement) {
   const host = document.createElement('div');
   host.style.cssText = HOST_STYLE;
   const frame = document.createElement('iframe');
@@ -26,7 +27,7 @@ export function overlay(url: string, title: string) {
   host.attachShadow({ mode: 'closed' }).append(frame);
   // The top layer: above anything the page stacks with z-index.
   host.popover = 'manual';
-  document.documentElement.append(host);
+  parent.append(host);
   host.showPopover();
 
   return {
