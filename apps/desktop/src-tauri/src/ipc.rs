@@ -184,7 +184,7 @@ fn dispatch(
         } => {
             let site = site(&url)?;
             unlocked(session, |vault| {
-                check_login(vault, &site, &username, &password)
+                check_login(vault, &site, &url, &username, &password)
             })
         }
         Call::SaveLogin {
@@ -274,6 +274,7 @@ fn generate_for(
 fn check_login(
     vault: &UnlockedVault,
     site: &Site,
+    url: &str,
     username: &str,
     password: &str,
 ) -> Result<Reply, Code> {
@@ -282,33 +283,66 @@ fn check_login(
         .items
         .iter()
         .filter_map(|item| match &item.data {
-            ItemData::Login(login) if site.matches_any(&login.urls) => Some((item.id, login)),
+            ItemData::Login(login) if site.matches_any(&login.urls) => {
+                Some((item.id, item.updated_at, login))
+            }
             _ => None,
         })
         .collect();
     let username = username.trim();
+    let named = |login: &Login| login.username.trim().eq_ignore_ascii_case(username);
+    let unnamed = |login: &Login| login.username.trim().is_empty();
     // A form that only changes a password names no account.
-    let theirs =
-        |login: &Login| username.is_empty() || login.username.trim().eq_ignore_ascii_case(username);
-    if logins
-        .iter()
-        .any(|(_, login)| theirs(login) && login.password == password)
-    {
+    if logins.iter().any(|(.., login)| {
+        (username.is_empty() || named(login) || unnamed(login)) && login.password == password
+    }) {
         return Ok(Reply::Check(Check::Same));
     }
-    let changed = if username.is_empty() && logins.len() > 1 {
-        None
-    } else {
-        logins.iter().find(|(_, login)| theirs(login))
-    };
+    let mut candidates: Vec<_> = logins
+        .iter()
+        .filter(|(.., login)| username.is_empty() || named(login))
+        .collect();
+    if candidates.is_empty() {
+        candidates = logins.iter().filter(|(.., login)| unnamed(login)).collect();
+    }
+    // Logins of other hosts of the site count only when this host has none.
+    let here = host(url);
+    let on_this_host = |login: &Login| login.urls.iter().any(|saved| host(saved) == here);
+    if candidates.iter().any(|(.., login)| on_this_host(login)) {
+        candidates.retain(|(.., login)| on_this_host(login));
+    }
+    // Without a username there is nothing to choose between several accounts by.
+    if username.is_empty() && candidates.len() > 1 {
+        return Ok(Reply::Check(Check::New));
+    }
+    let changed = candidates
+        .iter()
+        .max_by_key(|(_, updated_at, _)| *updated_at);
     Ok(Reply::Check(match changed {
-        Some((id, login)) => Check::Changed {
+        Some((id, _, login)) => Check::Changed {
             item_id: id.to_string(),
             title: login.title.clone(),
             username: login.username.clone(),
         },
         None => Check::New,
     }))
+}
+
+/// Lower case, without a scheme, port, path or leading "www.". Only for ranking logins that
+/// already matched the site.
+fn host(url: &str) -> String {
+    let rest = url
+        .trim()
+        .split_once("://")
+        .map_or(url.trim(), |(_, rest)| rest);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = authority.rsplit('@').next().unwrap_or_default();
+    let host = host
+        .split(':')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    host.strip_prefix("www.").unwrap_or(&host).to_owned()
 }
 
 fn save_login(
@@ -339,7 +373,8 @@ fn save_login(
         }
         None => {
             let mut login = Login::default();
-            login.title = site.as_str().to_owned();
+            // The host, so that two subdomains of a site can be told apart.
+            login.title = host(url);
             // The origin only: a path can carry tokens.
             login.urls = vec![url.split('/').take(3).collect::<Vec<_>>().join("/")];
             login.username = username;
@@ -663,6 +698,46 @@ mod tests {
         assert_eq!(added.urls, ["https://github.com"]);
         // Two logins now, so a form without a username can't say which one it changes.
         assert_eq!(check("", "newer"), json!({"state": "new"}));
+    }
+
+    #[test]
+    fn prefers_the_login_of_the_pages_own_host_and_fills_in_a_missing_username() {
+        let (_dir, session, ..) = session();
+        let add = |url: &str, username: &str| {
+            let mut data = login("shop", url);
+            if let ItemData::Login(login) = &mut data {
+                login.username = username.into();
+            }
+            session
+                .with(|v| session::save(v, None, data))
+                .unwrap()
+                .to_string()
+        };
+        let app = add("app.shop.test/login", "admin");
+        let staging = add("https://staging.shop.test:8443", "admin");
+        let nameless = add("other.test", "");
+        let check = |url: &str, username: &str, password: &str| {
+            let request = json!({"id": 1, "type": "check_login", "url": url,
+                "username": username, "password": password});
+            ask(&session, request)["result"].clone()
+        };
+
+        assert_eq!(
+            check("https://staging.shop.test", "admin", "new")["item_id"],
+            staging
+        );
+        assert_eq!(
+            check("https://app.shop.test", "admin", "new")["item_id"],
+            app
+        );
+        assert_eq!(
+            check("https://other.test", "alice", "new")["item_id"],
+            nameless
+        );
+        assert_eq!(
+            check("https://other.test", "alice", "example-password"),
+            json!({"state": "same"})
+        );
     }
 
     #[test]
