@@ -19,12 +19,23 @@ export type Note = {
   created_at: number;
 };
 
-export type ItemData = Login | Note;
+// A password made for a site's signup form. `title` is the site.
+export type Generated = {
+  type: 'generated';
+  title: string;
+  password: string;
+  created_at: number;
+};
+
+/** The types with a form. */
+export type Editable = Login | Note;
+
+export type ItemData = Editable | Generated;
 
 export type ItemSummary = {
   id: string;
   // 'unreadable': the row is damaged or from a newer version; only its id and date are known.
-  kind: 'login' | 'note' | 'unreadable';
+  kind: 'login' | 'note' | 'generated' | 'unreadable';
   title: string;
   subtitle: string;
   has_password: boolean;
@@ -32,7 +43,7 @@ export type ItemSummary = {
 };
 
 // The backend stamps `created_at` on add.
-export function blankItem(kind: ItemData['type']): ItemData {
+export function blankItem(kind: Editable['type']): Editable {
   return kind === 'login'
     ? {
         type: 'login',

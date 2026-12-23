@@ -7,6 +7,7 @@ import {
   IconPlus,
   IconSearch,
   IconSettings,
+  IconWand,
 } from '@tabler/icons-react';
 import { invoke } from '@tauri-apps/api/core';
 import { cn } from 'cn';
@@ -21,7 +22,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
-import { ItemDetail } from './ItemDetail';
+import { ItemDetail, when } from './ItemDetail';
 import { ItemForm } from './ItemForm';
 import type { ItemSummary } from './items';
 import { Logo } from './Logo';
@@ -29,7 +30,7 @@ import { Monogram } from './Monogram';
 import { Settings } from './Settings';
 import { UnreadableItem } from './UnreadableItem';
 
-type Filter = 'all' | 'login' | 'note';
+type Filter = 'all' | 'login' | 'note' | 'generated';
 type Mode =
   | { kind: 'view' }
   | { kind: 'edit'; id: string }
@@ -40,7 +41,12 @@ const FILTERS: { value: Filter; label: string; icon: typeof IconKey }[] = [
   { value: 'all', label: 'All', icon: IconLayoutGrid },
   { value: 'login', label: 'Logins', icon: IconKey },
   { value: 'note', label: 'Notes', icon: IconNote },
+  { value: 'generated', label: 'Generated', icon: IconWand },
 ];
+
+// "All" is the items the user made; the generator's history has its own list.
+const inFilter = (item: ItemSummary, filter: Filter) =>
+  filter === 'all' ? item.kind !== 'generated' : item.kind === filter;
 
 const SIDEBAR_BUTTON =
   'flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-sm font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-accent aria-pressed:text-accent-foreground';
@@ -78,12 +84,21 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
     };
   }, [reloads]);
 
+  // The browser extension saves items while the window is in the background.
+  useEffect(() => {
+    const reload = () => setReloads((n) => n + 1);
+    window.addEventListener('focus', reload);
+    return () => window.removeEventListener('focus', reload);
+  }, []);
+
   const q = query.trim().toLowerCase();
   const shown = (items ?? []).filter(
     (i) =>
-      (filter === 'all' || i.kind === filter) &&
+      inFilter(i, filter) &&
       (!q || i.title.toLowerCase().includes(q) || i.subtitle.toLowerCase().includes(q)),
   );
+  // The history reads newest first.
+  if (filter === 'generated') shown.sort((a, b) => b.updated_at - a.updated_at);
   // From all items, not `shown`: an item just saved stays in the details even when the filter or
   // search hides it in the list (and a pending focus move to it can't fire later).
   const selected = items?.find((i) => i.id === selectedId) ?? null;
@@ -143,7 +158,7 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
   }
 
   function copyField(field: 'username' | 'password') {
-    if (!selected || selected.kind !== 'login') return;
+    if (!selected || (selected.kind !== 'login' && selected.kind !== 'generated')) return;
     if (field === 'username' ? !selected.subtitle : !selected.has_password) return;
     invoke('copy_item_field', { id: selected.id, field }).then(
       () => onCopied(field === 'username' ? 'Username' : 'Password'),
@@ -165,7 +180,12 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
         void lock();
       } else if (key === 'n' && !e.shiftKey && viewing) {
         setMode({ kind: 'new', type: 'login' });
-      } else if (key === 'e' && !e.shiftKey && viewing && selected && selected.kind !== 'unreadable') {
+      } else if (
+        key === 'e' &&
+        !e.shiftKey &&
+        viewing &&
+        (selected?.kind === 'login' || selected?.kind === 'note')
+      ) {
         setMode({ kind: 'edit', id: selected.id });
       } else if (key === 'c' && viewing && !typing && !window.getSelection()?.toString()) {
         copyField(e.shiftKey ? 'password' : 'username');
@@ -292,6 +312,7 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
         item={selected}
         titleRef={detailTitle}
         onEdit={() => setMode({ kind: 'edit', id: selected.id })}
+        onDeleted={() => removed(selected.id)}
         onCopied={onCopied}
         onError={setError}
       />
@@ -323,7 +344,7 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
               <f.icon aria-hidden className="size-4" />
               {f.label}
               <span className="ml-auto text-xs font-normal tabular-nums">
-                {(items ?? []).filter((i) => f.value === 'all' || i.kind === f.value).length}
+                {(items ?? []).filter((i) => inFilter(i, f.value)).length}
               </span>
             </button>
           ))}
@@ -419,7 +440,9 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
                         ? item.subtitle || 'No username'
                         : item.kind === 'note'
                           ? 'Secure note'
-                          : 'Can’t be opened'}
+                          : item.kind === 'generated'
+                            ? when.format(item.updated_at)
+                            : 'Can’t be opened'}
                     </span>
                   </span>
                 </li>

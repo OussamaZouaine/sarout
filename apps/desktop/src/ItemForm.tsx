@@ -9,9 +9,9 @@ import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { CopyButton } from './CopyButton';
 import { Generator } from './Generator';
-import { type ItemData, blankItem } from './items';
+import { type Editable, blankItem } from './items';
 
-type Target = { id: string } | { kind: ItemData['type'] };
+type Target = { id: string } | { kind: Editable['type'] };
 
 export function ItemForm({
   target,
@@ -27,7 +27,7 @@ export function ItemForm({
   onCopied: (what: string) => void;
 }) {
   const id = 'id' in target ? target.id : null;
-  const [data, setData] = useState<ItemData | null>(() =>
+  const [data, setData] = useState<Editable | null>(() =>
     'kind' in target ? blankItem(target.kind) : null,
   );
   const [reveal, setReveal] = useState(false);
@@ -39,7 +39,7 @@ export function ItemForm({
   useEffect(() => {
     if (id === null) return;
     let stale = false;
-    invoke<ItemData>('get_item', { id })
+    invoke<Editable>('get_item', { id })
       .then((item) => !stale && setData(item))
       .catch((e: unknown) => !stale && setError(String(e)));
     return () => {
@@ -47,8 +47,8 @@ export function ItemForm({
     };
   }, [id]);
 
-  function patch(change: Partial<ItemData>) {
-    setData((d) => (d ? ({ ...d, ...change } as ItemData) : d));
+  function patch(change: Partial<Editable>) {
+    setData((d) => (d ? ({ ...d, ...change } as Editable) : d));
   }
 
   async function run<T>(action: () => Promise<T>, then: (result: T) => void) {
