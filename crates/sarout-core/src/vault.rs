@@ -425,6 +425,9 @@ impl UnlockedVault {
         match (&current.data, &mut data) {
             (ItemData::Login(old), ItemData::Login(new)) => keep_extra(&old.extra, &mut new.extra),
             (ItemData::Note(old), ItemData::Note(new)) => keep_extra(&old.extra, &mut new.extra),
+            (ItemData::Generated(old), ItemData::Generated(new)) => {
+                keep_extra(&old.extra, &mut new.extra)
+            }
             _ => {}
         }
         if let (ItemData::Login(old), ItemData::Login(new)) = (&current.data, &mut data) {
