@@ -1,6 +1,6 @@
 // Which fields to fill, and whether the user can see them. Rules: docs/FILL.md.
 
-type Field = Pick<HTMLInputElement, 'type' | 'autocomplete' | 'form'> &
+export type Field = Pick<HTMLInputElement, 'type' | 'autocomplete' | 'form'> &
   Partial<Pick<HTMLInputElement, 'name' | 'id' | 'placeholder' | 'labels' | 'getAttribute'>>;
 
 const has = (field: Field, token: string) =>

@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 import { defineBackground } from 'wxt/utils/define-background';
 
+import type { Submitted } from '../capture';
 import {
   fillLogin,
   findLoginFrames,
@@ -10,8 +11,17 @@ import {
 } from '../frames';
 import { HOST_NAME } from '../identity';
 import { listLogins } from '../logins';
+import { accept, dismiss, offer, onSubmitted, type Store } from '../save';
 
-type Request = { type: 'list_logins' } | ({ type: 'fill' } & Pick) | { type: FrameMessage };
+type Request =
+  | { type: 'list_logins' }
+  | ({ type: 'fill' } & Pick)
+  | { type: FrameMessage }
+  | ({ type: 'submitted' } & Submitted)
+  | { type: 'prompt_pending' | 'prompt_get' | 'prompt_save' | 'prompt_dismiss' }
+  | { type: 'prompt_height'; height: number };
+
+type Sender = Parameters<typeof onFrameMessage>[1];
 
 export default defineBackground(() => {
   browser.runtime.onMessage.addListener((request: Request, sender, respond) => {
@@ -23,15 +33,63 @@ export default defineBackground(() => {
       .then(respond);
     return true;
   });
+  browser.tabs.onRemoved.addListener((tab) => {
+    void store.remove(`save:${tab}`);
+    void store.remove(`user:${tab}`);
+  });
 });
 
-async function answer(request: Request, sender: Parameters<typeof onFrameMessage>[1]) {
+const store: Store = {
+  get: async (key) => (await browser.storage.session.get(key))[key],
+  set: (key, value) => browser.storage.session.set({ [key]: value }),
+  remove: (key) => browser.storage.session.remove(key),
+};
+
+async function answer(request: Request, sender: Sender) {
   if (request.type === 'login_frame' || request.type === 'want_login') {
     return onFrameMessage(request.type, sender);
   }
-  // Content scripts can send messages too, and only the user's click in the popup may fill.
-  if (sender.url !== browser.runtime.getURL('/popup.html')) return;
+  if (sender.url === browser.runtime.getURL('/popup.html')) return fromPopup(request);
+  const tab = sender.tab?.id;
+  if (tab === undefined) return;
+  if (sender.url?.startsWith(browser.runtime.getURL('/prompt.html'))) {
+    return fromPrompt(request, tab);
+  }
+  return fromPage(request, tab, sender);
+}
 
+// Content scripts speak for their page: nothing here gives them a saved login.
+async function fromPage(request: Request, tab: number, sender: Sender) {
+  if (request.type === 'prompt_pending') {
+    return sender.frameId === 0 && (await store.get(`save:${tab}`)) !== undefined;
+  }
+  if (request.type !== 'submitted' || !sender.origin?.startsWith('https://')) return;
+  const { username, password } = request;
+  if (typeof username !== 'string' || typeof password !== 'string') return;
+  if (await onSubmitted(store, ask, tab, sender.origin, { username, password })) {
+    await tellTop(tab, { type: 'prompt_show' });
+  }
+}
+
+async function fromPrompt(request: Request, tab: number) {
+  if (request.type === 'prompt_get') return offer(store, ask, tab);
+  if (request.type === 'prompt_height') return tellTop(tab, request);
+  if (request.type === 'prompt_dismiss') {
+    await dismiss(store, tab);
+    return tellTop(tab, { type: 'prompt_close' });
+  }
+  if (request.type !== 'prompt_save') return;
+  const saved = await accept(store, ask, tab);
+  if ('ok' in saved) await tellTop(tab, { type: 'prompt_close' });
+  return saved;
+}
+
+// The page may be between two documents; the new one asks for itself.
+const tellTop = (tab: number, message: object) =>
+  browser.tabs.sendMessage(tab, message, { frameId: 0 }).catch(() => {});
+
+// Only the user's click in the popup may fill from there.
+async function fromPopup(request: Request) {
   const [tab] = await browser.tabs.query({ active: true, lastFocusedWindow: true });
   const tabId = tab?.id;
   if (request.type === 'fill') {
@@ -39,6 +97,7 @@ async function answer(request: Request, sender: Parameters<typeof onFrameMessage
     const inject = (frame: number) => run('/fill-login.js', { tabId, frameIds: [frame] });
     return fillLogin(tabId, request, inject, ask);
   }
+  if (request.type !== 'list_logins') return;
   const find = () => run('/find-login.js', { tabId: tabId ?? -1, allFrames: true });
   return listLogins(tab?.url, await findLoginFrames(tabId ?? -1, find), ask);
 }
