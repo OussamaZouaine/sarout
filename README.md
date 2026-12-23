@@ -19,13 +19,15 @@ Sarout (ساروت, "key" in Moroccan Darija) is a local-first password manager 
 
 Preview installers are on the [Releases](https://github.com/OussamaZouaine/sarout/releases) page. They are not code-signed, so Windows SmartScreen warns before running them; compare the file with `SHA256SUMS.txt` first (`Get-FileHash <file>` in PowerShell).
 
+For the browser: install the Sarout add-on from Firefox Add-ons (Firefox and Zen; once it is listed), or unpack the release's `chrome.zip` into a folder that stays and load it in `chrome://extensions` → Developer mode → Load unpacked.
+
 ## Backup
 
 Settings → Save a backup writes an encrypted copy of your vault. To restore it, choose "Restore from a backup" on the first screen of a PC without a vault. You need your Secret Key (emergency kit) and the master password you had when you made the backup.
 
 ## Building
 
-So far Sarout has its core library, a development CLI and the desktop app, and the browser extension fills logins (not in a release yet). The build plan is in [docs/PLAN.md](docs/PLAN.md).
+So far Sarout has its core library, a development CLI, the desktop app and the browser extension, which fills and saves logins and generates passwords. The build plan is in [docs/PLAN.md](docs/PLAN.md).
 
 Requirements (Windows):
 - Rust stable, with the MSVC toolchain
@@ -64,7 +66,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities privately, as des
 
 ## Maintainer notes
 
-To release: set `version` in `Cargo.toml`, merge, then push a `v<version>` tag on `main`. The Release workflow builds the installer and drafts a pre-release; publish it after checking it.
+Releasing, including the Firefox Add-ons listing: [docs/notes/release.md](docs/notes/release.md).
 
 GitHub settings, set by hand:
 - Secret scanning with push protection
