@@ -1,11 +1,20 @@
+import { readFileSync } from 'node:fs';
+
 import { defineConfig } from 'wxt';
 
 import { CHROME_KEY, FIREFOX_ID } from './identity';
 
+// The version lives only in the root Cargo.toml, which the release tag is checked against.
+const cargo = readFileSync(new URL('../../Cargo.toml', import.meta.url), 'utf8');
+const version = /^version = "([^"]+)"/m.exec(cargo)?.[1];
+
 export default defineConfig({
   manifestVersion: 3,
+  // WXT's own version placeholder reads package.json, which has none.
+  zip: { artifactTemplate: `sarout-${version}-{{browser}}.zip` },
   manifest: ({ browser }) => ({
     name: 'Sarout',
+    version,
     description: 'Fill logins and generate passwords from your local Sarout vault.',
     permissions: ['nativeMessaging', 'activeTab', 'scripting', 'storage', 'alarms'],
     // Login forms in frames from other sites: activeTab covers only the tab's own origin.
