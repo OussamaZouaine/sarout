@@ -152,6 +152,17 @@ export function shadowOf(element: Element): ShadowRoot | null {
   );
 }
 
+/** The element acted on: a document's listener only sees the host of a shadow root. */
+export function actedOn(event: Event) {
+  let target = event.composedPath()[0];
+  while (target instanceof Element) {
+    const inner = shadowOf(target)?.activeElement;
+    if (!inner) break;
+    target = inner;
+  }
+  return target;
+}
+
 export function allInputs(root: ParentNode = document): HTMLInputElement[] {
   return [...root.querySelectorAll('*')].flatMap((element) => {
     if (element instanceof HTMLInputElement) return [element];

@@ -4,7 +4,15 @@
 
 import { browser } from 'wxt/browser';
 
-import { allInputs, fillField, findReachableFields, isDisplayed, isReachable, pick } from './fields';
+import {
+  actedOn,
+  allInputs,
+  fillField,
+  findReachableFields,
+  isDisplayed,
+  isReachable,
+  pick,
+} from './fields';
 import type { Kind } from './menu';
 import { type Overlay, overlay } from './overlay';
 
@@ -105,7 +113,7 @@ export function inlineMenu() {
 
   function onAct(event: Event) {
     if (!event.isTrusted) return;
-    const target = event.composedPath()[0];
+    const target = actedOn(event);
     if (event instanceof KeyboardEvent) {
       if (event.key === 'Escape' || event.key === 'Tab') return void open?.close();
       if (event.key !== 'ArrowDown') return;
