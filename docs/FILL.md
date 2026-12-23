@@ -17,13 +17,12 @@ A click is good for one fill, for at most 4 seconds. The form is never submitted
 
 ## Fields
 
-Only an `<input>` that is enabled, editable and visible counts.
+Only an `<input>` that is enabled, editable and visible counts, including those in shadow roots, open or closed. `autocomplete` decides first; where a page doesn't say, the field's name, ID, placeholder and labels and the form's ID, name, action and class do (patterns in `fields.ts`).
 
-- **Password:** the first with `autocomplete="current-password"`, else the first `type="password"` that isn't marked `new-password` or `one-time-code`.
-- **Username:** one with `autocomplete="username"` in the password's form, else the last text, email or phone field before the password in that form. Fields outside any form count as one form.
-- **No password field** (first step of a multi-step login): only a field with `autocomplete="username"`. The user clicks again on the password step.
-
-Guessing from names and labels, and fields inside shadow DOM, come with Phase 4.
+- **Kind of password field:** current, new or neither (a one-time or card security code). Two password fields in a form are a new password and its confirmation, three are the current one then the new one twice, and a lone one in a signup form is new.
+- **Password:** the first current one, `autocomplete="current-password"` before the rest. New ones are never filled from a saved login.
+- **Username:** one with `autocomplete="username"` in the password's form, else the last email or account-named field before the password in that form, else the last text field before it. Fields outside any form count as one form.
+- **No password field** (first step of a multi-step login): a field with `autocomplete="username"`, one named as a user name or identifier, or an email field in a sign-in form. The user clicks again on the password step.
 
 ## Visible
 
