@@ -4,7 +4,7 @@ How the extension puts a login into a page. Which logins a page may get is decid
 
 ## Steps
 
-Nothing runs in a page until the user opens the popup.
+Filling starts with the user's click. The one script on every page (`page.content.ts`) only watches what the user submits (below).
 
 1. **Open the popup.** The background script lists the logins of the tab's page. It also runs `find-login.js` in every frame, and lists the logins of each frame of another origin that has a login form. The popup groups them by site. A page that can't be filled itself (`http`) can still hold a frame that can. At most five other origins are asked about.
 2. **Click a login.** The popup sends the item's ID and the origin it was listed under. The background script runs `fill-login.js` in the frames of that origin that had a form (always including the page itself, if the login is the page's), one at a time, and stops at the first it could fill.
@@ -34,6 +34,18 @@ A field must pass all of these before the login is requested; one that fails is 
 
 **Not detected:** a field made nearly transparent or hidden with a CSS `filter`, one covered by an element that lets clicks through (`pointer-events: none`), and a frame that its parent page made transparent or covered. In all of them the password still goes only to the site the user picked by name in the popup.
 
+## Saving
+
+A submit, Enter in a field, or a click on a button that submits or says so (log in, sign up, continue, save and the like) reads that form's displayed fields. Only events the browser marks as the user's count. A plain button and Enter are needed because many pages never fire `submit`, or fire it inside a shadow root.
+
+- The new password of a signup or change form is taken, else the current one. Two new ones that differ are ignored.
+- The first step of a multi-step login only remembers the username, for the password that follows on the same origin.
+- The background script takes the origin from `sender.origin` and asks the app (`check_login`). Nothing is shown for a login already saved.
+- The submitted login waits in `storage.session` (memory only, closed to pages and content scripts) for two minutes, until the user answers the prompt or closes the tab. With the vault locked, the prompt asks for an unlock and checks again.
+- The prompt is `prompt.html` in an iframe inside a closed shadow root, at the top right of the tab. It never receives the password.
+
+**Not detected:** a page can't read or script the prompt, but it can cover it or make it transparent and draw a click onto **Save** or **Update**. That saves what the page submitted, for its own site; an updated password keeps the old one in history. A login that the site then refuses is offered all the same.
+
 ## Permissions
 
-`https://*/*`, because `activeTab` covers only the tab's own origin and a login form may be in a frame from another site. Scripts are still injected only on a click, never on page load.
+`https://*/*`: the content script runs on every https page, and a login form may be in a frame from another site, which `activeTab` doesn't cover. `storage` is for `storage.session`.
