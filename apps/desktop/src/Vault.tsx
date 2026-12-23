@@ -86,7 +86,8 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
 
   // The browser extension saves items while the window is in the background.
   useEffect(() => {
-    const reload = () => setReloads((n) => n + 1);
+    // Not the reload above: it clears the error on screen.
+    const reload = () => void invoke<ItemSummary[]>('list_items').then(setItems, () => {});
     window.addEventListener('focus', reload);
     return () => window.removeEventListener('focus', reload);
   }, []);
@@ -250,6 +251,7 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
       <ItemForm
         key={mode.kind === 'edit' ? mode.id : `new-${mode.type}`}
         target={mode.kind === 'edit' ? { id: mode.id } : { kind: mode.type }}
+        updatedAt={mode.kind === 'edit' ? selected?.updated_at : undefined}
         onSaved={(id) => finishEdit(id, 'detail')}
         onDeleted={() => removed(mode.kind === 'edit' ? mode.id : null)}
         onCancel={() => finishEdit(mode.kind === 'edit' ? mode.id : selectedId, 'detail')}
@@ -258,7 +260,7 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
     );
   } else if (!items) {
     detail = error ? null : <Spinner aria-label="Loading items" className="m-auto" />;
-  } else if (items.length === 0) {
+  } else if (!items.some((i) => inFilter(i, 'all')) && filter !== 'generated' && !selected) {
     detail = (
       <Placeholder title="Your vault is empty" text="Add a login or a secure note to get started.">
         <div className="flex gap-2">
@@ -409,7 +411,11 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
         >
           {items && shown.length === 0 ? (
             <p className="px-4 py-6 text-center text-sm text-muted-foreground">
-              {items.length ? 'Nothing matches.' : 'No items yet.'}
+              {q
+                ? 'Nothing matches.'
+                : filter === 'generated'
+                  ? 'No generated passwords yet.'
+                  : 'No items yet.'}
             </p>
           ) : (
             <ul

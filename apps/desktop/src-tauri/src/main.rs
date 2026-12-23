@@ -221,10 +221,23 @@ fn save_item(
     session: State<'_, Session>,
     id: Option<String>,
     data: ItemData,
+    loaded: Option<i64>,
 ) -> Result<String, String> {
     let id = id.as_deref().map(parse_id).transpose()?;
     session
-        .with(|v| session::save(v, id, data))
+        .with(|v| {
+            // The browser extension may have saved the item since the form loaded it.
+            if let (Some(id), Some(loaded)) = (id, loaded) {
+                let stored = v.get_item(id).map_err(|e| e.to_string())?;
+                if stored.updated_at != loaded {
+                    return Err(
+                        "This item changed while you were editing it. Cancel, then edit it again."
+                            .into(),
+                    );
+                }
+            }
+            session::save(v, id, data)
+        })
         .map(|id| id.to_string())
 }
 

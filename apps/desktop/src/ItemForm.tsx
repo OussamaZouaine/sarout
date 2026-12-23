@@ -15,18 +15,23 @@ type Target = { id: string } | { kind: Editable['type'] };
 
 export function ItemForm({
   target,
+  updatedAt,
   onSaved,
   onDeleted,
   onCancel,
   onCopied,
 }: {
   target: Target;
+  /** Of the item being edited, so a save doesn't undo a newer one from the browser. */
+  updatedAt?: number;
   onSaved: (id: string) => void;
   onDeleted: () => void;
   onCancel: () => void;
   onCopied: (what: string) => void;
 }) {
   const id = 'id' in target ? target.id : null;
+  // As it was when the form opened: the list reloads underneath.
+  const [loaded] = useState(updatedAt);
   const [data, setData] = useState<Editable | null>(() =>
     'kind' in target ? blankItem(target.kind) : null,
   );
@@ -70,7 +75,7 @@ export function ItemForm({
     if (!data) return;
     // The Website field keeps an empty first slot while it is being edited; drop it on save.
     const clean = data.type === 'login' ? { ...data, urls: data.urls.filter(Boolean) } : data;
-    void run(() => invoke<string>('save_item', { id, data: clean }), onSaved);
+    void run(() => invoke<string>('save_item', { id, data: clean, loaded }), onSaved);
   }
 
   const heading = id ? 'Edit item' : data?.type === 'note' ? 'New note' : 'New login';
