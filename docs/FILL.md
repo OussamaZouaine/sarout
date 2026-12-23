@@ -41,7 +41,8 @@ A click on a login or new-password field, or ArrowDown in it, opens `menu.html` 
 - **Login field:** the logins of the frame's origin. No logins, no menu; a locked vault says so.
 - **Empty new-password field:** a password from `generate`, the same one for that tab and origin for ten minutes unless the user asks for another. **Use password** fills every new-password field of the form.
 - The menu is an iframe in a closed shadow root, so the page reads none of it. The field's page talks to the background script over a port, which belongs to that document: after a navigation, nothing arrives. The origin is the port's `sender.origin`.
-- A pick fills only if the menu was still on top and not transparent when it was made, and the fields pass the checks under "Visible". Scrolling, resizing, Escape, Tab or a click elsewhere closes it.
+- A pick fills only if the menu was still on top and not transparent when it was made, and the field passes the checks under "Visible" before the login is asked for. Scrolling, resizing, Escape, Tab, Enter, a click elsewhere or the field going away closes it. In a modal dialog the menu sits inside the dialog.
+- A generated password is dropped from the extension after its ten minutes.
 
 **Not detected:** an overlay that lets clicks through, or a menu the page shrinks or clips, can draw a click onto a login. It fills the page's own form with a login of its own origin. In a small frame the menu is cut off at the frame's edge.
 

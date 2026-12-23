@@ -217,7 +217,7 @@ export function isDisplayed(input: HTMLInputElement) {
 }
 
 // The document only names a shadow root's host, so look inside each one in turn.
-function elementAt(x: number, y: number) {
+export function elementAt(x: number, y: number) {
   let hit = document.elementFromPoint(x, y);
   for (;;) {
     const inner = hit && shadowOf(hit)?.elementFromPoint(x, y);

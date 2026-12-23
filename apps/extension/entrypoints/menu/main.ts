@@ -14,7 +14,12 @@ const buttons = () => [...document.querySelectorAll('button')];
 function show(...nodes: Node[]) {
   document.querySelector('main')?.replaceChildren(...nodes);
   void send('menu_size', { height: document.body.offsetHeight });
+  // The focus may be here already: the frame loads before the app answers, and ↻ is replaced.
+  if (document.hasFocus()) focusFirst();
 }
+
+// Not scrolled into view: a mouse press also brings the focus, over a scrolled list.
+const focusFirst = () => buttons()[0]?.focus({ preventScroll: true });
 
 function render(view: View | null) {
   if (!view) return void send('menu_close');
@@ -56,7 +61,7 @@ function render(view: View | null) {
 }
 
 // The page hands over the focus when the user reaches for the menu with the keyboard.
-window.addEventListener('focus', () => buttons()[0]?.focus());
+window.addEventListener('focus', focusFirst);
 
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') return void send('menu_close');
