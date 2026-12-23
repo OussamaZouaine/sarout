@@ -34,6 +34,17 @@ A field must pass all of these before the login is requested; one that fails is 
 
 **Not detected:** a field made nearly transparent or hidden with a CSS `filter`, one covered by an element that lets clicks through (`pointer-events: none`), and a frame that its parent page made transparent or covered. In all of them the password still goes only to the site the user picked by name in the popup.
 
+## Inline menu
+
+A click on a login or new-password field, or ArrowDown in it, opens `menu.html` under it (above, if there is no room). Never on focus alone, so a page can't open it with `autofocus`.
+
+- **Login field:** the logins of the frame's origin. No logins, no menu; a locked vault says so.
+- **Empty new-password field:** a password from `generate`, the same one for that tab and origin for ten minutes unless the user asks for another. **Use password** fills every new-password field of the form.
+- The menu is an iframe in a closed shadow root, so the page reads none of it. The field's page talks to the background script over a port, which belongs to that document: after a navigation, nothing arrives. The origin is the port's `sender.origin`.
+- A pick fills only if the menu was still on top and not transparent when it was made, and the fields pass the checks under "Visible". Scrolling, resizing, Escape, Tab or a click elsewhere closes it.
+
+**Not detected:** an overlay that lets clicks through, or a menu the page shrinks or clips, can draw a click onto a login. It fills the page's own form with a login of its own origin. In a small frame the menu is cut off at the frame's edge.
+
 ## Saving
 
 Enter in a field, or a click on a button that submits or says so (log in, sign up, continue, save and the like), reads that form's displayed fields. Only events the browser marks as the user's count, and `submit` is not one of them: a page's script can fire a trusted one with `requestSubmit`, and could test guesses against a saved password by watching for the prompt. A field seen as a password still counts after a "show password" button turns it into text.

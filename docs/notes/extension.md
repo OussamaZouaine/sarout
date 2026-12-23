@@ -9,6 +9,8 @@ Rules for filling: `docs/FILL.md`. Messages to the app: `docs/PROTOCOL.md`.
 - `frames.ts`: one pending job per tab; decides which frame gets an answer, and tries the frames in turn. `logins.ts`: calls to the app.
 - `entrypoints/find-login.ts`, `fill-login.ts`: run on demand, the first in every frame, the second only in the frames of the picked origin. `fields.ts`: which fields, and whether they are visible.
 
+Phase 4: `entrypoints/page.content.ts` (every https page) starts `inline.ts` (the field menu's page side) and watches submits (`capture.ts`); `menu-sessions.ts` and `menu.ts` serve `entrypoints/menu`, `save.ts` serves `entrypoints/prompt`; `overlay.ts` puts both over the page.
+
 Minimum versions: Chrome 126 (`URL.parse`), Firefox 127 (grants `host_permissions` at install).
 
 ## Testing against a real browser

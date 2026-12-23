@@ -1,7 +1,7 @@
 import { browser } from 'wxt/browser';
 import { defineUnlistedScript } from 'wxt/utils/define-unlisted-script';
 
-import { findReachableFields, isDisplayed } from '../fields';
+import { fillField, findReachableFields } from '../fields';
 import type { FrameMessage } from '../frames';
 import type { Credentials } from '../logins';
 
@@ -15,15 +15,7 @@ export default defineUnlistedScript(async () => {
   });
   if (!login) return false;
   // Checked again each time: the page ran while we waited, and runs on every event we send.
-  const filledUsername = fill(username, login.username);
+  const filledUsername = fillField(username, login.username);
   if (!password) return filledUsername;
-  return password.type === 'password' && fill(password, login.password);
+  return password.type === 'password' && fillField(password, login.password);
 });
-
-function fill(field: HTMLInputElement | undefined, value: string) {
-  if (!field || !value || !isDisplayed(field)) return false;
-  field.focus();
-  field.value = value;
-  for (const type of ['input', 'change']) field.dispatchEvent(new Event(type, { bubbles: true }));
-  return true;
-}

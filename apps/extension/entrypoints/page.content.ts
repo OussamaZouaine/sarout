@@ -1,11 +1,12 @@
-// Runs on every https page: notices submitted logins and shows the save prompt. It reads what
-// the user submits and never fills anything by itself. Rules: docs/FILL.md.
+// Runs on every https page: the menu under a login field, submitted logins and the save prompt.
+// It never fills anything without the user's click. Rules: docs/FILL.md.
 
 import { browser } from 'wxt/browser';
 import { defineContentScript } from 'wxt/utils/define-content-script';
 
 import { submission } from '../capture';
 import { allInputs, isDisplayed, shadowOf } from '../fields';
+import { inlineMenu } from '../inline';
 import { type Overlay, overlay } from '../overlay';
 
 const SUBMITS = /\b(log ?in|sign ?in|sign ?up|register|create|continue|next|submit|save|change|update|reset|join)\b/i;
@@ -115,6 +116,7 @@ export default defineContentScript({
     for (const type of ['click', 'keydown']) document.addEventListener(type, onSubmit, true);
     // Before the user can press a button that reveals it.
     document.addEventListener('focusin', remember, true);
+    inlineMenu();
     if (window === window.top) prompts();
   },
 });
