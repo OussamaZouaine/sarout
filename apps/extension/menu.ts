@@ -14,6 +14,9 @@ export type View =
 // push the earlier ones out of the app's history.
 const REUSE_MS = 600_000;
 
+/** Has `key` removed from the store at `when`. */
+export type Expire = (key: string, when: number) => unknown;
+
 interface Made {
   origin: string;
   password: string;
@@ -30,7 +33,11 @@ export async function view(
   tab: number,
   origin: string,
   kind: Kind,
-  { maxLength, again = false }: { maxLength?: number; again?: boolean } = {},
+  {
+    maxLength,
+    again = false,
+    expire,
+  }: { maxLength?: number; again?: boolean; expire?: Expire } = {},
 ): Promise<View | null> {
   const site = new URL(origin).hostname;
   const failed = (error: string) => (error === 'locked' ? { state: 'locked' as const } : null);
@@ -44,7 +51,8 @@ export async function view(
 
   const key = `made:${tab}`;
   const made = (await store.get(key)) as Made | undefined;
-  if (!again && made?.origin === origin && Date.now() - made.at < REUSE_MS) {
+  const fits = made && (!maxLength || made.password.length <= maxLength);
+  if (!again && fits && made.origin === origin && Date.now() - made.at < REUSE_MS) {
     // Not offered while locked: the menu would say something the app no longer would.
     const status = await call(ask, { type: 'status' });
     if ('error' in status) return null;
@@ -55,6 +63,8 @@ export async function view(
   if ('error' in answer) return failed(answer.error);
   const { password } = answer.result as { password?: unknown };
   if (typeof password !== 'string') return null;
-  await store.set(key, { origin, password, at: Date.now() } satisfies Made);
+  const at = Date.now();
+  await store.set(key, { origin, password, at } satisfies Made);
+  await expire?.(key, at + REUSE_MS);
   return { state: 'generate', site, password };
 }

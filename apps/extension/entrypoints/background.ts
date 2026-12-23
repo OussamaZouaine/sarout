@@ -42,6 +42,7 @@ export default defineBackground(() => {
   // An alarm, since the background script may be gone before a timer fires.
   browser.alarms.onAlarm.addListener(({ name }) => {
     const [kind, tab] = name.split(':');
+    if (kind === 'made') return void store.remove(name);
     if (kind !== 'save') return;
     void dismiss(store, Number(tab)).then(() => tellTop(Number(tab), { type: 'prompt_close' }));
   });
@@ -118,7 +119,7 @@ async function fromPopup(request: Request) {
 
 const ask = (request: object) => browser.runtime.sendNativeMessage(HOST_NAME, request);
 
-const menus = menuSessions(store, ask);
+const menus = menuSessions(store, ask, (key, when) => browser.alarms.create(key, { when }));
 
 // `injectImmediately`: otherwise one frame that never finishes loading holds up all of them.
 const run = (

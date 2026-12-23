@@ -3,7 +3,7 @@
 import type { Browser } from 'wxt/browser';
 
 import { type Ask, getLogin } from './logins';
-import { type Kind, type View, view } from './menu';
+import { type Expire, type Kind, type View, view } from './menu';
 import type { Store } from './save';
 
 interface Session {
@@ -24,16 +24,18 @@ export interface MenuRequest {
   height?: number;
 }
 
-export function menuSessions(store: Store, ask: Ask) {
+export function menuSessions(store: Store, ask: Ask, expire: Expire) {
   const sessions = new Map<string, Session>();
 
-  async function fill(session: Session) {
+  async function fill(token: string, session: Session) {
     const { port, origin, chosen, view: shown } = session;
     if (!chosen) return;
     if (shown.state === 'generate') {
       return port.postMessage({ type: 'fill', password: shown.password });
     }
     const login = await getLogin(origin, chosen.item_id ?? '', ask);
+    // A closed port throws, and the page may have gone while the app answered.
+    if (!sessions.has(token)) return;
     port.postMessage('error' in login ? { type: 'close' } : { type: 'fill', ...login });
   }
 
@@ -46,15 +48,20 @@ export function menuSessions(store: Store, ask: Ask) {
         return port.disconnect();
       }
       const token = crypto.randomUUID();
-      port.onDisconnect.addListener(() => sessions.delete(token));
+      let closed = false;
+      port.onDisconnect.addListener(() => {
+        closed = true;
+        sessions.delete(token);
+      });
       port.onMessage.addListener((raw: unknown) => {
         const message = raw as { type: string; kind?: Kind; maxLength?: number };
         const session = sessions.get(token);
-        if (message.type === 'want') return void (session && fill(session));
+        if (message.type === 'want') return void (session && fill(token, session));
         if (message.type !== 'open') return;
         const kind = message.kind === 'signup' ? 'signup' : 'login';
         const { maxLength } = message;
-        void view(store, ask, tab, origin, kind, { maxLength }).then((shown) => {
+        void view(store, ask, tab, origin, kind, { maxLength, expire }).then((shown) => {
+          if (closed) return;
           if (!shown) return port.postMessage({ type: 'none' });
           sessions.set(token, { port, tab, origin, kind, maxLength, view: shown });
           port.postMessage({ type: 'open', token });
@@ -79,6 +86,7 @@ export function menuSessions(store: Store, ask: Ask) {
         const next = await view(store, ask, tab, session.origin, session.kind, {
           maxLength: session.maxLength,
           again: true,
+          expire,
         });
         if (next) session.view = next;
         return next;
