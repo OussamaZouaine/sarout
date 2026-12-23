@@ -170,9 +170,14 @@ export function findFields() {
 const MAX_TRIES = 10;
 const ON_SCREEN_MS = 300;
 
-/** Like `findFields`, but passes over the fields that something hides. Scrolls the page. */
-export async function findReachableFields(): Promise<ReturnType<typeof findFields>> {
-  const inputs = displayed();
+/**
+ * Like `findFields`, but passes over the fields that something hides. Scrolls the page. `within`
+ * narrows it to one form.
+ */
+export async function findReachableFields(
+  within: (input: HTMLInputElement) => boolean = () => true,
+): Promise<ReturnType<typeof findFields>> {
+  const inputs = displayed().filter(within);
   const hidden = new Set<HTMLInputElement>();
   for (let i = 0; i < MAX_TRIES; i++) {
     const picked = pick(inputs, hidden);
@@ -210,7 +215,16 @@ function elementAt(x: number, y: number) {
   }
 }
 
-async function isReachable(input: HTMLInputElement) {
+/** Sets a value the way typing would. Refuses a field that is gone or hidden by now. */
+export function fillField(field: HTMLInputElement | undefined, value: string) {
+  if (!field || !value || !isDisplayed(field)) return false;
+  field.focus();
+  field.value = value;
+  for (const type of ['input', 'change']) field.dispatchEvent(new Event(type, { bubbles: true }));
+  return true;
+}
+
+export async function isReachable(input: HTMLInputElement) {
   input.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
   const { left, top, width, height } = input.getBoundingClientRect();
   const hit = elementAt(left + width / 2, top + height / 2);

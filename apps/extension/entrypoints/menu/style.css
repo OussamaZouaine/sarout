@@ -1,0 +1,54 @@
+body {
+  width: auto;
+  padding: 12px;
+  overflow: hidden auto;
+}
+
+main {
+  min-height: 0;
+}
+
+/* Five logins, then the list scrolls. */
+.logins {
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.title {
+  margin-top: 4px;
+}
+
+.generated {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+
+.password {
+  flex: 1;
+  min-width: 0;
+  font: 14px/20px 'Cascadia Mono', Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+.button {
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--muted);
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+}
+
+.button.primary {
+  width: 100%;
+  background: var(--primary);
+  color: light-dark(white, oklch(0.17 0 0));
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}

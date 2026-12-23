@@ -11,6 +11,7 @@ import {
 } from '../frames';
 import { HOST_NAME } from '../identity';
 import { listLogins } from '../logins';
+import { type MenuRequest, menuSessions } from '../menu-sessions';
 import { accept, dismiss, LIVES_MS, offer, onSubmitted, type Store, waiting } from '../save';
 
 type Request =
@@ -19,7 +20,8 @@ type Request =
   | { type: FrameMessage }
   | ({ type: 'submitted' } & Submitted)
   | { type: 'prompt_pending' | 'prompt_get' | 'prompt_save' | 'prompt_dismiss' | 'prompt_close' }
-  | { type: 'prompt_height'; height: number };
+  | { type: 'prompt_height'; height: number }
+  | MenuRequest;
 
 type Sender = Parameters<typeof onFrameMessage>[1];
 
@@ -33,9 +35,9 @@ export default defineBackground(() => {
       .then(respond);
     return true;
   });
+  browser.runtime.onConnect.addListener((port) => menus.connect(port));
   browser.tabs.onRemoved.addListener((tab) => {
-    void store.remove(`save:${tab}`);
-    void store.remove(`user:${tab}`);
+    for (const key of ['save', 'user', 'made']) void store.remove(`${key}:${tab}`);
   });
   // An alarm, since the background script may be gone before a timer fires.
   browser.alarms.onAlarm.addListener(({ name }) => {
@@ -60,6 +62,9 @@ async function answer(request: Request, sender: Sender) {
   if (tab === undefined) return;
   if (sender.url?.startsWith(browser.runtime.getURL('/prompt.html'))) {
     return fromPrompt(request, tab);
+  }
+  if (sender.url?.startsWith(browser.runtime.getURL('/menu.html'))) {
+    return menus.onMenu(request as MenuRequest, tab);
   }
   return fromPage(request, tab, sender);
 }
@@ -112,6 +117,8 @@ async function fromPopup(request: Request) {
 }
 
 const ask = (request: object) => browser.runtime.sendNativeMessage(HOST_NAME, request);
+
+const menus = menuSessions(store, ask);
 
 // `injectImmediately`: otherwise one frame that never finishes loading holds up all of them.
 const run = (

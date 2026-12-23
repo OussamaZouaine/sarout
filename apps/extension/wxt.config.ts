@@ -11,7 +11,7 @@ export default defineConfig({
     // Login forms in frames from other sites: activeTab covers only the tab's own origin.
     host_permissions: ['https://*/*'],
     // Shown over web pages in frames.
-    web_accessible_resources: [{ resources: ['prompt.html'], matches: ['https://*/*'] }],
+    web_accessible_resources: [{ resources: ['menu.html', 'prompt.html'], matches: ['https://*/*'] }],
     // Chrome 126 is the first with URL.parse. Firefox 127 is the first to grant host_permissions
     // at install.
     ...(browser === 'firefox'
