@@ -10,6 +10,27 @@ import { type Overlay, overlay } from '../overlay';
 
 const SUBMITS = /\b(log ?in|sign ?in|sign ?up|register|create|continue|next|submit|save|change|update|reset|join)\b/i;
 
+// A click, the Enter that caused it and the key itself report one submit.
+const REPEAT_MS = 500;
+
+/** Fields seen as passwords, since a "show password" button turns them into text fields. */
+const passwords = new WeakSet<HTMLInputElement>();
+
+const asTyped = (input: HTMLInputElement) =>
+  passwords.has(input) || /-password\b/.test(input.autocomplete)
+    ? {
+        type: 'password',
+        autocomplete: input.autocomplete,
+        form: input.form,
+        name: input.name,
+        id: input.id,
+        placeholder: input.placeholder,
+        labels: input.labels,
+        getAttribute: (name: string) => input.getAttribute(name),
+        value: input.value,
+      }
+    : input;
+
 /** The element acted on: the event only names the host of a shadow root. */
 function actedOn(event: Event) {
   let target = event.composedPath()[0];
@@ -25,7 +46,6 @@ function actedOn(event: Event) {
 function submittedForm(event: Event): HTMLFormElement | null | undefined {
   const target = actedOn(event);
   if (!(target instanceof Element)) return undefined;
-  if (event.type === 'submit') return target as HTMLFormElement;
   if (event instanceof KeyboardEvent) {
     return event.key === 'Enter' && target instanceof HTMLInputElement ? target.form : undefined;
   }
@@ -43,18 +63,31 @@ function submittedForm(event: Event): HTMLFormElement | null | undefined {
   return submitter || SUBMITS.test(label) ? form : undefined;
 }
 
+let last: { form: HTMLFormElement | null; at: number } | undefined;
+
+// Clicks and keys, never `submit`: a page's script can fire a trusted one with `requestSubmit`.
 function onSubmit(event: Event) {
-  // A page's own script can't make the extension offer to save anything.
   if (!event.isTrusted) return;
   const form = submittedForm(event);
   if (form === undefined) return;
-  const found = submission(allInputs().filter((i) => i.form === form && isDisplayed(i)));
-  if (found) void browser.runtime.sendMessage({ type: 'submitted', ...found });
+  // The first report is kept: a page's handler may rewrite the password before the next.
+  if (last && last.form === form && Date.now() - last.at < REPEAT_MS) return;
+  const inputs = allInputs().filter((i) => i.form === form && isDisplayed(i));
+  const found = submission(inputs.map(asTyped));
+  if (!found) return;
+  last = { form, at: Date.now() };
+  void browser.runtime.sendMessage({ type: 'submitted', ...found });
+}
+
+function remember(event: Event) {
+  const target = actedOn(event);
+  if (target instanceof HTMLInputElement && target.type === 'password') passwords.add(target);
 }
 
 /** The save prompt, at the top right of the tab. */
 function prompts() {
   let prompt: Overlay | undefined;
+  const at = (height: number) => prompt?.place({ top: 12, right: 12, width: 320, height });
   const close = () => {
     prompt?.remove();
     prompt = undefined;
@@ -62,14 +95,12 @@ function prompts() {
   const show = () => {
     close();
     prompt = overlay(browser.runtime.getURL('/prompt.html'), 'Sarout');
-    prompt.place({ top: 12, right: 12, width: 320, height: 150 });
+    at(150);
   };
   browser.runtime.onMessage.addListener((message: { type: string; height?: number }) => {
     if (message.type === 'prompt_show') show();
     else if (message.type === 'prompt_close') close();
-    else if (message.type === 'prompt_height' && message.height) {
-      prompt?.place({ top: 12, right: 12, width: 320, height: message.height });
-    }
+    else if (message.type === 'prompt_height' && message.height) at(message.height);
   });
   // A submit that loaded a new page: the prompt follows it.
   void browser.runtime.sendMessage({ type: 'prompt_pending' }).then((pending) => {
@@ -81,9 +112,9 @@ export default defineContentScript({
   matches: ['https://*/*'],
   allFrames: true,
   main() {
-    for (const type of ['submit', 'click', 'keydown']) {
-      document.addEventListener(type, onSubmit, true);
-    }
+    for (const type of ['click', 'keydown']) document.addEventListener(type, onSubmit, true);
+    // Before the user can press a button that reveals it.
+    document.addEventListener('focusin', remember, true);
     if (window === window.top) prompts();
   },
 });

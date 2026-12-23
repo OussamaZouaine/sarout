@@ -7,7 +7,7 @@ export default defineConfig({
   manifest: ({ browser }) => ({
     name: 'Sarout',
     description: 'Fill logins and generate passwords from your local Sarout vault.',
-    permissions: ['nativeMessaging', 'activeTab', 'scripting', 'storage'],
+    permissions: ['nativeMessaging', 'activeTab', 'scripting', 'storage', 'alarms'],
     // Login forms in frames from other sites: activeTab covers only the tab's own origin.
     host_permissions: ['https://*/*'],
     // Shown over web pages in frames.
