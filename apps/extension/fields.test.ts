@@ -83,6 +83,75 @@ test('names tell signup from login', () => {
   expect(pick([code]).newPasswords).toEqual([]);
 });
 
+const described = (type: string, name: string, placeholder: string) =>
+  ({ type, autocomplete: '', name, placeholder, form: login }) as HTMLInputElement;
+
+test('a covered field still says what the others are', () => {
+  const old = input('password', 'current-password');
+  const next = named('password', 'pw2');
+
+  const picked = pick([old, next], new Set([old]));
+
+  expect(picked.password).toBeUndefined();
+  expect(picked.newPasswords).toEqual([next]);
+});
+
+test('the name of a field counts before its description', () => {
+  const next = described('password', 'new_password', 'Must differ from your current password');
+
+  expect(pick([next]).newPasswords).toEqual([next]);
+});
+
+test('a signup form gets no guessed username', () => {
+  const user = named('text', 'username');
+
+  const picked = pick([
+    user,
+    named('password', 'password'),
+    named('password', 'password_confirm'),
+  ]);
+
+  expect(picked.username).toBeUndefined();
+  expect(picked.password).toBeUndefined();
+});
+
+test('matches words, not parts of words', () => {
+  const email = named('email', 'email', formCalled('dialog-inner'));
+  const renewal = named('password', 'renewal-portal-password');
+  const forgot = named('password', 'forgotpassword');
+  const action = (value: string) =>
+    ({ getAttribute: (a: string) => (a === 'class' ? value : null) }) as HTMLFormElement;
+  const joined = named('password', 'password', action('join join-vertical'));
+
+  expect(pick([email]).username).toBeUndefined();
+  for (const password of [renewal, forgot, joined]) {
+    expect(pick([password]).password).toBe(password);
+  }
+});
+
+test('separate panels without a form are not a password and its confirmation', () => {
+  const [a, b] = [named('password', 'one', null), named('password', 'two', null)];
+  const panels = [named('email', 'a', null), a, named('email', 'b', null), b];
+
+  expect(pick(panels).password).toBe(a);
+  expect(pick(panels).newPasswords).toEqual([]);
+});
+
+test('a password before a declared new one, or next to a PIN, is the current one', () => {
+  const password = named('password', 'password');
+  const next = input('password', 'new-password');
+  const pin = named('password', 'pin');
+
+  expect(pick([password, next]).password).toBe(password);
+  expect(pick([password, pin]).password).toBe(password);
+});
+
+test('the email step of a combined sign-in and signup form counts', () => {
+  const email = named('email', 'email', formCalled('login-or-signup'));
+
+  expect(pick([email]).username).toBe(email);
+});
+
 test('prefers the field that names the account over the one next to the password', () => {
   const email = named('text', 'email');
   const company = named('text', 'company');
