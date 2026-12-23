@@ -43,3 +43,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm test
+      # Otherwise a broken bundle first shows up on a release tag.
+      - run: pnpm --filter sarout-extension zip
+      - run: pnpm --filter sarout-extension zip:firefox
