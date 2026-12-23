@@ -11,14 +11,14 @@ import {
 } from '../frames';
 import { HOST_NAME } from '../identity';
 import { listLogins } from '../logins';
-import { accept, dismiss, offer, onSubmitted, type Store } from '../save';
+import { accept, dismiss, LIVES_MS, offer, onSubmitted, type Store, waiting } from '../save';
 
 type Request =
   | { type: 'list_logins' }
   | ({ type: 'fill' } & Pick)
   | { type: FrameMessage }
   | ({ type: 'submitted' } & Submitted)
-  | { type: 'prompt_pending' | 'prompt_get' | 'prompt_save' | 'prompt_dismiss' }
+  | { type: 'prompt_pending' | 'prompt_get' | 'prompt_save' | 'prompt_dismiss' | 'prompt_close' }
   | { type: 'prompt_height'; height: number };
 
 type Sender = Parameters<typeof onFrameMessage>[1];
@@ -36,6 +36,12 @@ export default defineBackground(() => {
   browser.tabs.onRemoved.addListener((tab) => {
     void store.remove(`save:${tab}`);
     void store.remove(`user:${tab}`);
+  });
+  // An alarm, since the background script may be gone before a timer fires.
+  browser.alarms.onAlarm.addListener(({ name }) => {
+    const [kind, tab] = name.split(':');
+    if (kind !== 'save') return;
+    void dismiss(store, Number(tab)).then(() => tellTop(Number(tab), { type: 'prompt_close' }));
   });
 });
 
@@ -61,19 +67,22 @@ async function answer(request: Request, sender: Sender) {
 // Content scripts speak for their page: nothing here gives them a saved login.
 async function fromPage(request: Request, tab: number, sender: Sender) {
   if (request.type === 'prompt_pending') {
-    return sender.frameId === 0 && (await store.get(`save:${tab}`)) !== undefined;
+    return sender.frameId === 0 && waiting(store, tab);
   }
   if (request.type !== 'submitted' || !sender.origin?.startsWith('https://')) return;
   const { username, password } = request;
   if (typeof username !== 'string' || typeof password !== 'string') return;
   if (await onSubmitted(store, ask, tab, sender.origin, { username, password })) {
+    await browser.alarms.create(`save:${tab}`, { delayInMinutes: LIVES_MS / 60_000 });
     await tellTop(tab, { type: 'prompt_show' });
   }
 }
 
 async function fromPrompt(request: Request, tab: number) {
   if (request.type === 'prompt_get') return offer(store, ask, tab);
-  if (request.type === 'prompt_height') return tellTop(tab, request);
+  if (request.type === 'prompt_height' || request.type === 'prompt_close') {
+    return tellTop(tab, request);
+  }
   if (request.type === 'prompt_dismiss') {
     await dismiss(store, tab);
     return tellTop(tab, { type: 'prompt_close' });

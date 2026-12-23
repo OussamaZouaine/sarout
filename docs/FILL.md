@@ -36,7 +36,7 @@ A field must pass all of these before the login is requested; one that fails is 
 
 ## Saving
 
-A submit, Enter in a field, or a click on a button that submits or says so (log in, sign up, continue, save and the like) reads that form's displayed fields. Only events the browser marks as the user's count. A plain button and Enter are needed because many pages never fire `submit`, or fire it inside a shadow root.
+Enter in a field, or a click on a button that submits or says so (log in, sign up, continue, save and the like), reads that form's displayed fields. Only events the browser marks as the user's count, and `submit` is not one of them: a page's script can fire a trusted one with `requestSubmit`, and could test guesses against a saved password by watching for the prompt. A field seen as a password still counts after a "show password" button turns it into text.
 
 - The new password of a signup or change form is taken, else the current one. Two new ones that differ are ignored.
 - The first step of a multi-step login only remembers the username, for the password that follows on the same origin.
@@ -48,4 +48,4 @@ A submit, Enter in a field, or a click on a button that submits or says so (log 
 
 ## Permissions
 
-`https://*/*`: the content script runs on every https page, and a login form may be in a frame from another site, which `activeTab` doesn't cover. `storage` is for `storage.session`.
+`https://*/*`: the content script runs on every https page, and a login form may be in a frame from another site, which `activeTab` doesn't cover. `storage` is for `storage.session`, `alarms` for dropping an unanswered login after its two minutes.

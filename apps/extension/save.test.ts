@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { submission } from './capture';
-import { accept, offer, onSubmitted, type Store } from './save';
+import { accept, dismiss, offer, onSubmitted, type Store, waiting } from './save';
 
 const TAB = 7;
 const ORIGIN = 'https://github.com';
@@ -81,6 +81,36 @@ test('the username of the first step goes with the password of the second, on on
   await onSubmitted(store, ask, TAB, 'https://evil.example', second);
 
   expect(ask.mock.calls.map(([request]) => request.username)).toEqual(['example-user', '']);
+});
+
+test('a second click saves nothing twice, and a failed save can be tried again', async () => {
+  const store = memory();
+  const ask = answers(
+    { result: { state: 'new' } },
+    { error: 'locked' },
+    { error: 'app_unavailable' },
+    { result: { state: 'new' } },
+    { result: { item_id: 'a' } },
+  );
+  await onSubmitted(store, ask, TAB, ORIGIN, typed);
+
+  expect(await accept(store, ask, TAB)).toEqual({ error: 'locked' });
+  // Restarting the app to unlock it doesn't lose the login.
+  expect((await offer(store, ask, TAB))?.state).toBe('locked');
+  expect((await offer(store, ask, TAB))?.state).toBe('new');
+  expect(await accept(store, ask, TAB)).toEqual({ ok: true });
+  expect(await accept(store, ask, TAB)).toEqual({ error: 'expired' });
+});
+
+test('a slow check does not bring back a login that was dismissed', async () => {
+  const store = memory();
+  const ask = vi.fn().mockImplementation(async () => {
+    await dismiss(store, TAB);
+    return { id: 1, result: { state: 'new' } };
+  });
+
+  expect(await onSubmitted(store, ask, TAB, ORIGIN, typed)).toBe(false);
+  expect(await waiting(store, TAB)).toBe(false);
 });
 
 const input = (type: string, name: string, value: string) =>
