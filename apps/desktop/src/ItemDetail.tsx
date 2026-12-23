@@ -14,18 +14,21 @@ export function ItemDetail({
   item,
   titleRef,
   onEdit,
+  onDeleted,
   onCopied,
   onError,
 }: {
   item: ItemSummary;
   titleRef: Ref<HTMLHeadingElement>;
   onEdit: () => void;
+  onDeleted: () => void;
   onCopied: (what: string) => void;
   onError: (message: string) => void;
 }) {
   const [data, setData] = useState<ItemData | null>(null);
   const [reveal, setReveal] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
     let stale = false;
@@ -45,6 +48,8 @@ export function ItemDetail({
 
   const title = item.title || 'Untitled';
   const login = data?.type === 'login' ? data : null;
+  const secret = data?.type === 'login' || data?.type === 'generated' ? data : null;
+  const notes = data && data.type !== 'generated' ? data.notes : '';
   const site = login?.urls[0];
   const copy = (field: 'username' | 'password') => () =>
     invoke('copy_item_field', { id: item.id, field });
@@ -63,89 +68,115 @@ export function ItemDetail({
             {title}
           </h2>
           <p className="truncate text-sm text-muted-foreground">
-            {item.kind === 'note' ? 'Secure note' : site ? hostOf(site) : 'Login'}
+            {item.kind === 'note'
+              ? 'Secure note'
+              : item.kind === 'generated'
+                ? 'Generated password'
+                : site
+                  ? hostOf(site)
+                  : 'Login'}
           </p>
         </div>
-        <Button variant="outline" onClick={onEdit} title="Edit (Ctrl+E)">
-          <IconPencil data-icon="inline-start" aria-hidden />
-          Edit
-        </Button>
+        {item.kind === 'generated' ? (
+          <Button
+            variant="destructive"
+            onBlur={() => setConfirmDelete(false)}
+            onClick={() =>
+              confirmDelete
+                ? invoke('delete_item', { id: item.id }).then(onDeleted, (e: unknown) =>
+                    onError(String(e)),
+                  )
+                : setConfirmDelete(true)
+            }
+          >
+            {confirmDelete ? 'Confirm delete' : 'Delete'}
+          </Button>
+        ) : (
+          <Button variant="outline" onClick={onEdit} title="Edit (Ctrl+E)">
+            <IconPencil data-icon="inline-start" aria-hidden />
+            Edit
+          </Button>
+        )}
       </header>
 
       {!data ? (
         // The vault's error alert says why.
-        failed ? null : <Spinner aria-label="Loading the item" />
+        failed ? null : (
+          <Spinner aria-label="Loading the item" />
+        )
       ) : (
         <dl className="divide-y rounded-3xl border bg-card">
           {login && (
-            <>
-              <Row label="Username">
-                <span className="truncate">{login.username || <Empty />}</span>
-                <span className="ml-auto flex shrink-0">
-                  <CopyButton
-                    label="Copy username"
-                    what="Username"
-                    icon={IconCopy}
-                    disabled={!login.username}
-                    copy={copy('username')}
-                    onCopied={onCopied}
-                    onError={onError}
-                  />
-                </span>
-              </Row>
-              <Row label="Password">
-                {!login.password ? (
-                  <Empty />
-                ) : reveal ? (
-                  <Secret value={login.password} />
-                ) : (
-                  <>
-                    <span aria-hidden className="tracking-widest">
-                      ••••••••••••
-                    </span>
-                    <span className="sr-only">Hidden</span>
-                  </>
-                )}
-                <span className="ml-auto flex shrink-0">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={reveal ? 'Hide password' : 'Show password'}
-                    aria-pressed={reveal}
-                    disabled={!login.password}
-                    onClick={() => setReveal(!reveal)}
-                  >
-                    {reveal ? <IconEyeOff aria-hidden /> : <IconEye aria-hidden />}
-                  </Button>
-                  <CopyButton
-                    label="Copy password"
-                    what="Password"
-                    icon={IconCopy}
-                    disabled={!login.password}
-                    copy={copy('password')}
-                    onCopied={onCopied}
-                    onError={onError}
-                  />
-                </span>
-              </Row>
-              <Row label={login.urls.length > 1 ? 'Websites' : 'Website'}>
-                {login.urls.length ? (
-                  <span className="flex min-w-0 flex-col">
-                    {login.urls.map((url) => (
-                      <span key={url} className="truncate">
-                        {url}
-                      </span>
-                    ))}
-                  </span>
-                ) : (
-                  <Empty />
-                )}
-              </Row>
-            </>
+            <Row label="Username">
+              <span className="truncate">{login.username || <Empty />}</span>
+              <span className="ml-auto flex shrink-0">
+                <CopyButton
+                  label="Copy username"
+                  what="Username"
+                  icon={IconCopy}
+                  disabled={!login.username}
+                  copy={copy('username')}
+                  onCopied={onCopied}
+                  onError={onError}
+                />
+              </span>
+            </Row>
           )}
-          {(data.notes || data.type === 'note') && (
+          {secret && (
+            <Row label="Password">
+              {!secret.password ? (
+                <Empty />
+              ) : reveal ? (
+                <Secret value={secret.password} />
+              ) : (
+                <>
+                  <span aria-hidden className="tracking-widest">
+                    ••••••••••••
+                  </span>
+                  <span className="sr-only">Hidden</span>
+                </>
+              )}
+              <span className="ml-auto flex shrink-0">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={reveal ? 'Hide password' : 'Show password'}
+                  aria-pressed={reveal}
+                  disabled={!secret.password}
+                  onClick={() => setReveal(!reveal)}
+                >
+                  {reveal ? <IconEyeOff aria-hidden /> : <IconEye aria-hidden />}
+                </Button>
+                <CopyButton
+                  label="Copy password"
+                  what="Password"
+                  icon={IconCopy}
+                  disabled={!secret.password}
+                  copy={copy('password')}
+                  onCopied={onCopied}
+                  onError={onError}
+                />
+              </span>
+            </Row>
+          )}
+          {login && (
+            <Row label={login.urls.length > 1 ? 'Websites' : 'Website'}>
+              {login.urls.length ? (
+                <span className="flex min-w-0 flex-col">
+                  {login.urls.map((url) => (
+                    <span key={url} className="truncate">
+                      {url}
+                    </span>
+                  ))}
+                </span>
+              ) : (
+                <Empty />
+              )}
+            </Row>
+          )}
+          {(notes || data.type === 'note') && (
             <Row label="Notes">
-              <span className="whitespace-pre-wrap">{data.notes || <Empty />}</span>
+              <span className="whitespace-pre-wrap">{notes || <Empty />}</span>
             </Row>
           )}
         </dl>

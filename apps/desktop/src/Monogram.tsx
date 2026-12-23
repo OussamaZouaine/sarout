@@ -20,7 +20,7 @@ export function Monogram({
   className?: string;
 }) {
   const base = 'flex shrink-0 items-center justify-center rounded-lg font-heading font-semibold';
-  if (kind !== 'login') {
+  if (kind === 'note' || kind === 'unreadable') {
     const Icon = kind === 'note' ? IconNote : IconAlertTriangle;
     return (
       <span aria-hidden className={cn(base, 'bg-muted text-muted-foreground', className)}>
