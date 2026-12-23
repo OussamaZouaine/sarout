@@ -10,6 +10,27 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 pub enum ItemData {
     Login(Login),
     Note(Note),
+    Generated(Generated),
+}
+
+/// A password the generator made for a site, kept in case the signup it was made for fails.
+#[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+pub struct Generated {
+    /// The site it was made for.
+    pub title: String,
+    pub password: String,
+    #[serde(default)]
+    pub created_at: i64,
+    /// Fields written by a newer Sarout version, kept so saving from this version doesn't drop them.
+    #[serde(flatten)]
+    #[zeroize(skip)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+impl fmt::Debug for Generated {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Generated").finish_non_exhaustive()
+    }
 }
 
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
@@ -78,6 +99,7 @@ impl ItemData {
         match self {
             ItemData::Login(login) => &login.title,
             ItemData::Note(note) => &note.title,
+            ItemData::Generated(generated) => &generated.title,
         }
     }
 }

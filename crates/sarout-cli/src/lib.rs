@@ -310,6 +310,12 @@ fn list(ctx: &mut Context) -> Result<()> {
                 item.id,
                 printable(&note.title).as_str()
             )?,
+            ItemData::Generated(generated) => writeln!(
+                ctx.out,
+                "{}  generated  {}",
+                item.id,
+                printable(&generated.title).as_str()
+            )?,
         }
     }
     for item in &listing.unreadable {
@@ -363,6 +369,16 @@ fn get(ctx: &mut Context, id: Uuid, show: bool) -> Result<()> {
             writeln!(out, "title:     {}", printable(&note.title).as_str())?;
             writeln!(out, "notes:\n{}", printable_multiline(&note.notes).as_str())?;
         }
+        ItemData::Generated(generated) => {
+            writeln!(out, "type:      generated password")?;
+            writeln!(out, "site:      {}", printable(&generated.title).as_str())?;
+            if show {
+                let shown = printable(&generated.password);
+                writeln!(out, "password:  {}", shown.as_str())?;
+            } else {
+                writeln!(out, "password:  ******** (--show to print it)")?;
+            }
+        }
     }
     Ok(())
 }
@@ -407,6 +423,9 @@ fn edit(ctx: &mut Context, args: EditArgs) -> Result<()> {
             if let Some(notes) = args.notes {
                 replace(&mut note.notes, notes);
             }
+        }
+        ItemData::Generated(_) => {
+            return Err(CliError::Usage("a generated password can't be edited"));
         }
     }
     vault.update_item(args.id, &item.data)?;
