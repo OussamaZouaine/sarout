@@ -36,9 +36,16 @@ A request is one JSON object with an `id` (number or string), a `type` and the t
 | `status` | | `{"locked": bool, "version": "0.2.0"}` |
 | `list_logins` | `url` | `[{"item_id", "title", "username"}]` for that page only |
 | `get_login` | `url`, `item_id` | `{"username", "password"}`, after matching the page again |
+| `generate` | `url`, `max_length`? | `{"password"}`, already kept in the generator history |
+| `check_login` | `url`, `username`, `password` | `{"state": "new"}`, `{"state": "same"}` or `{"state": "changed", "item_id", "title", "username"}` |
+| `save_login` | `url`, `username`, `password`, `item_id`? | `{"item_id"}` |
 | `lock` | | `{"ok": true}` |
 
-`save_login` and `generate` come with Phase 4 and answer `unknown_type` until then.
+**`generate`** uses the generator's default options ([CRYPTO.md](CRYPTO.md#password-generator)), shortened to `max_length`. Before it answers, the app stores the password as a `generated` item with the page's site and the time, and deletes all but the 50 newest of those. So it survives a signup that fails, and it needs an unlocked vault.
+
+**`check_login`** compares what was submitted with the page's saved logins. Usernames compare without ASCII case or surrounding spaces. It is `same` if a login has that username and password, `changed` if one has that username and another password, else `new`. With an empty `username` (a form that only changes a password), any login with that password is `same`, and `changed` needs the site to have exactly one login. It tells a caller nothing that `get_login` wouldn't.
+
+**`save_login`** adds a login titled with the page's site, or, with `item_id`, gives that login the new password (the old one stays in its history) and the username if it had none. The item must match the page, else `not_found`. The app saves without asking: the user's confirmation is the prompt in the browser.
 
 `url` is the address of the **frame that will be filled** (`sender.origin` in the background script), never a value from a content script. An iframe login therefore matches the frame's site, not the tab's, because the frame's site receives the password. Matching is defined in [ORIGIN.md](ORIGIN.md).
 

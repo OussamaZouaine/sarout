@@ -4,7 +4,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use sarout_core::{
-    Error, ItemData, KdfParams, LockedVault, SecretKey, SecretKeyStore, UnlockedVault,
+    Error, Generated, ItemData, KdfParams, LockedVault, SecretKey, SecretKeyStore, UnlockedVault,
     check_master_password, create_account,
 };
 use serde::{Deserialize, Serialize};
@@ -122,6 +122,7 @@ pub fn summaries(vault: &UnlockedVault) -> Result<Vec<ItemSummary>, Error> {
             let (kind, subtitle, has_password) = match &item.data {
                 ItemData::Login(l) => ("login", l.username.clone(), !l.password.is_empty()),
                 ItemData::Note(_) => ("note", String::new(), false),
+                ItemData::Generated(g) => ("generated", String::new(), !g.password.is_empty()),
             };
             ItemSummary {
                 id: item.id.to_string(),
@@ -155,13 +156,32 @@ pub enum Field {
 /// Read here, not in the UI, so the item list can copy a password it never holds.
 pub fn field(vault: &UnlockedVault, id: Uuid, field: Field) -> Result<Zeroizing<String>, String> {
     let item = vault.get_item(id).map_err(|e| e.to_string())?;
-    let ItemData::Login(login) = &item.data else {
-        return Err("only a login has a username and password".into());
-    };
-    Ok(Zeroizing::new(match field {
-        Field::Username => login.username.clone(),
-        Field::Password => login.password.clone(),
+    Ok(Zeroizing::new(match (&item.data, field) {
+        (ItemData::Login(login), Field::Username) => login.username.clone(),
+        (ItemData::Login(login), Field::Password) => login.password.clone(),
+        (ItemData::Generated(generated), Field::Password) => generated.password.clone(),
+        _ => return Err("this item has no such field".into()),
     }))
+}
+
+// The generator history (docs/PROTOCOL.md).
+const MAX_GENERATED: usize = 50;
+
+/// Stores a generated password, and drops the ones past the newest [`MAX_GENERATED`].
+pub fn remember_generated(vault: &mut UnlockedVault, generated: Generated) -> Result<(), String> {
+    save(vault, None, ItemData::Generated(generated))?;
+    let listing = vault.list_items().map_err(|e| e.to_string())?;
+    // Listed oldest first.
+    let old: Vec<Uuid> = listing
+        .items
+        .iter()
+        .filter(|item| matches!(item.data, ItemData::Generated(_)))
+        .map(|item| item.id)
+        .collect();
+    for id in &old[..old.len().saturating_sub(MAX_GENERATED)] {
+        vault.delete_item(*id).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 /// Adds the item to the first vault when `id` is `None`, else updates it. The UI never sets
@@ -187,6 +207,7 @@ pub fn save(
             match &mut data {
                 ItemData::Login(l) => l.created_at = created,
                 ItemData::Note(n) => n.created_at = created,
+                ItemData::Generated(g) => g.created_at = created,
             }
             let (vault_id, _) = vault
                 .vaults()
