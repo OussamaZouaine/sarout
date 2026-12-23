@@ -150,7 +150,7 @@ CREATE TABLE items (
   "created_at": 0
 }
 ```
-Types for v1: `login`, `note`. Later: `card`, `identity`.
+Types for v1: `login`, `note`, and `generated` (`title` = site, `password`, `created_at`: the generator history, the 50 newest). Later: `card`, `identity`.
 
 ---
 
@@ -169,8 +169,9 @@ Types for v1: `login`, `note`. Later: `card`, `identity`.
 | `status` | – | `{locked: bool, version}` |
 | `list_logins` | `{url}` | `[{item_id, title, username}]` for that origin only |
 | `get_login` | `{url, item_id}` | `{username, password}` only if the item matches the origin again |
-| `save_login` | `{url, username, password, item_id?}` | `{item_id}` (asks the user in the desktop UI first) |
-| `generate` | `{length?, classes?, passphrase?, max_length?}` | `{password}` |
+| `check_login` | `{url, username, password}` | `{state, item_id?, title?, username?}` |
+| `save_login` | `{url, username, password, item_id?}` | `{item_id}` (the user confirms in the browser) |
+| `generate` | `{url, max_length?}` | `{password}`, kept in the generator history |
 | `lock` | – | `{ok}` |
 
 Every request carries an `id`; responses echo it. If the vault is locked, the response is `{error: "locked"}` and the extension shows "Unlock Sarout". `url` is always filled in by the background script, from the sending frame (or from the active tab, for the popup's list).

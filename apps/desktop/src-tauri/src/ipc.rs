@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use sarout_core::{Error, ItemData, PagePolicy, Site, UnlockedVault};
+use sarout_core::{
+    Error, Generated, GeneratorOptions, ItemData, Login, PagePolicy, Site, UnlockedVault, generate,
+};
 use sarout_host::win::{self, OwnerOnly};
 use sarout_host::{MAX_REQUEST, MAX_RESPONSE};
 use serde::{Deserialize, Serialize};
@@ -17,7 +19,7 @@ use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
 use uuid::Uuid;
 
 use crate::autolock::{self, Reason};
-use crate::session::Session;
+use crate::session::{self, Session};
 
 const POLICY: PagePolicy = if cfg!(debug_assertions) {
     PagePolicy::DEV
@@ -29,12 +31,40 @@ const POLICY: PagePolicy = if cfg!(debug_assertions) {
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Call {
     Status,
-    ListLogins { url: String },
-    GetLogin { url: String, item_id: String },
+    ListLogins {
+        url: String,
+    },
+    GetLogin {
+        url: String,
+        item_id: String,
+    },
+    Generate {
+        url: String,
+        max_length: Option<usize>,
+    },
+    CheckLogin {
+        url: String,
+        username: String,
+        password: String,
+    },
+    SaveLogin {
+        url: String,
+        username: String,
+        password: String,
+        item_id: Option<String>,
+    },
     Lock,
 }
 
-const CALLS: [&str; 4] = ["status", "list_logins", "get_login", "lock"];
+const CALLS: [&str; 7] = [
+    "status",
+    "list_logins",
+    "get_login",
+    "generate",
+    "check_login",
+    "save_login",
+    "lock",
+];
 
 #[derive(Serialize)]
 struct Response {
@@ -56,7 +86,22 @@ enum Reply {
     Status { locked: bool, version: &'static str },
     Logins(Vec<Summary>),
     Login { username: String, password: String },
+    Generated { password: String },
+    Check(Check),
+    Saved { item_id: String },
     Done { ok: bool },
+}
+
+#[derive(Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+enum Check {
+    New,
+    Same,
+    Changed {
+        item_id: String,
+        title: String,
+        username: String,
+    },
 }
 
 #[derive(Serialize)]
@@ -128,6 +173,36 @@ fn dispatch(
             let item_id = Uuid::parse_str(&item_id).map_err(|_| Code::BadRequest)?;
             unlocked(session, |vault| get_login(vault, &site, item_id))
         }
+        Call::Generate { url, max_length } => {
+            let site = site(&url)?;
+            unlocked(session, |vault| generate_for(vault, &site, max_length))
+        }
+        Call::CheckLogin {
+            url,
+            username,
+            password,
+        } => {
+            let site = site(&url)?;
+            unlocked(session, |vault| {
+                check_login(vault, &site, &username, &password)
+            })
+        }
+        Call::SaveLogin {
+            url,
+            username,
+            password,
+            item_id,
+        } => {
+            let site = site(&url)?;
+            if password.is_empty() {
+                return Err(Code::BadRequest);
+            }
+            let item_id = item_id.as_deref().map(Uuid::parse_str).transpose();
+            let item_id = item_id.map_err(|_| Code::BadRequest)?;
+            unlocked(session, |vault| {
+                save_login(vault, &site, &url, username, password, item_id)
+            })
+        }
         Call::Lock => {
             lock();
             Ok(Reply::Done { ok: true })
@@ -141,7 +216,7 @@ fn site(url: &str) -> Result<Site, Code> {
 
 fn unlocked(
     session: &Session,
-    f: impl FnOnce(&UnlockedVault) -> Result<Reply, Code>,
+    f: impl FnOnce(&mut UnlockedVault) -> Result<Reply, Code>,
 ) -> Result<Reply, Code> {
     session
         .with(|vault| Ok::<_, &str>(f(vault)))
@@ -178,6 +253,104 @@ fn get_login(vault: &UnlockedVault, site: &Site, id: Uuid) -> Result<Reply, Code
         }),
         _ => Err(Code::NotFound),
     }
+}
+
+fn generate_for(
+    vault: &mut UnlockedVault,
+    site: &Site,
+    max_length: Option<usize>,
+) -> Result<Reply, Code> {
+    let password =
+        generate(&GeneratorOptions::default(), max_length).map_err(|_| Code::BadRequest)?;
+    let mut generated = Generated::default();
+    generated.title = site.as_str().to_owned();
+    generated.password = password.to_string();
+    session::remember_generated(vault, generated).map_err(|_| Code::Internal)?;
+    Ok(Reply::Generated {
+        password: password.to_string(),
+    })
+}
+
+fn check_login(
+    vault: &UnlockedVault,
+    site: &Site,
+    username: &str,
+    password: &str,
+) -> Result<Reply, Code> {
+    let listing = vault.list_items().map_err(|_| Code::Internal)?;
+    let logins: Vec<_> = listing
+        .items
+        .iter()
+        .filter_map(|item| match &item.data {
+            ItemData::Login(login) if site.matches_any(&login.urls) => Some((item.id, login)),
+            _ => None,
+        })
+        .collect();
+    let username = username.trim();
+    // A form that only changes a password names no account.
+    let theirs =
+        |login: &Login| username.is_empty() || login.username.trim().eq_ignore_ascii_case(username);
+    if logins
+        .iter()
+        .any(|(_, login)| theirs(login) && login.password == password)
+    {
+        return Ok(Reply::Check(Check::Same));
+    }
+    let changed = if username.is_empty() && logins.len() > 1 {
+        None
+    } else {
+        logins.iter().find(|(_, login)| theirs(login))
+    };
+    Ok(Reply::Check(match changed {
+        Some((id, login)) => Check::Changed {
+            item_id: id.to_string(),
+            title: login.title.clone(),
+            username: login.username.clone(),
+        },
+        None => Check::New,
+    }))
+}
+
+fn save_login(
+    vault: &mut UnlockedVault,
+    site: &Site,
+    url: &str,
+    username: String,
+    password: String,
+    item_id: Option<Uuid>,
+) -> Result<Reply, Code> {
+    let data = match item_id {
+        Some(id) => {
+            let item = vault.get_item(id).map_err(|e| match e {
+                Error::ItemNotFound(_) => Code::NotFound,
+                _ => Code::Internal,
+            })?;
+            let mut data = item.data.clone();
+            match &mut data {
+                ItemData::Login(login) if site.matches_any(&login.urls) => {
+                    login.password = password;
+                    if login.username.is_empty() {
+                        login.username = username;
+                    }
+                }
+                _ => return Err(Code::NotFound),
+            }
+            data
+        }
+        None => {
+            let mut login = Login::default();
+            login.title = site.as_str().to_owned();
+            // The origin only: a path can carry tokens.
+            login.urls = vec![url.split('/').take(3).collect::<Vec<_>>().join("/")];
+            login.username = username;
+            login.password = password;
+            ItemData::Login(login)
+        }
+    };
+    let id = session::save(vault, item_id, data).map_err(|_| Code::Internal)?;
+    Ok(Reply::Saved {
+        item_id: id.to_string(),
+    })
 }
 
 pub fn start(app: AppHandle) {
@@ -314,7 +487,6 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::session;
 
     const FAST_KDF: KdfParams = KdfParams {
         mem_kib: 8,
@@ -404,7 +576,8 @@ mod tests {
                 "refused_page",
             ),
             (json!({"id": 1, "type": "list_logins"}), "bad_request"),
-            (json!({"id": 1, "type": "save_login"}), "unknown_type"),
+            (json!({"id": 1, "type": "delete_login"}), "unknown_type"),
+            (json!({"id": 1, "type": "save_login"}), "bad_request"),
             (json!({"id": 1}), "bad_request"),
         ] {
             assert_eq!(ask(&session, request), json!({"id": 1, "error": error}));
@@ -430,6 +603,99 @@ mod tests {
             ask(&session, json!({"id": 1, "type": "status"}))["result"]["locked"],
             true
         );
+    }
+
+    #[test]
+    fn tells_new_changed_and_saved_logins_apart_and_saves_them() {
+        let (_dir, session, github, other) = session();
+        let url = "https://github.com/session?token=abc";
+        let check = |username: &str, password: &str| {
+            let request = json!({"id": 1, "type": "check_login", "url": url,
+                "username": username, "password": password});
+            ask(&session, request)["result"].clone()
+        };
+        let save = |url: &str, username: &str, password: &str, item: Option<&str>| {
+            ask(
+                &session,
+                json!({"id": 1, "type": "save_login", "url": url, "username": username,
+                    "password": password, "item_id": item}),
+            )
+        };
+
+        assert_eq!(
+            check(" Example-User ", "example-password"),
+            json!({"state": "same"})
+        );
+        assert_eq!(check("", "example-password"), json!({"state": "same"}));
+        assert_eq!(check("someone-else", "new"), json!({"state": "new"}));
+        assert_eq!(
+            check("", "new"),
+            json!({"state": "changed", "item_id": github, "title": "GitHub",
+                "username": "example-user"})
+        );
+
+        // Another site's item can't be overwritten.
+        assert_eq!(
+            save(url, "example-user", "new", Some(&other))["error"],
+            "not_found"
+        );
+        assert_eq!(save(url, "example-user", "", None)["error"], "bad_request");
+        assert_eq!(
+            save(url, "ignored", "new", Some(&github))["result"]["item_id"],
+            github
+        );
+        let added = save(url, "someone-else", "theirs", None)["result"]["item_id"].clone();
+
+        let stored = |id: &str| {
+            let id = Uuid::parse_str(id).unwrap();
+            let item = session.with(|v| v.get_item(id)).unwrap();
+            match &item.data {
+                ItemData::Login(login) => login.clone(),
+                _ => panic!("not a login"),
+            }
+        };
+        let updated = stored(&github);
+        assert_eq!(updated.username, "example-user");
+        assert_eq!(updated.password, "new");
+        assert_eq!(updated.password_history[0].password, "example-password");
+        let added = stored(added.as_str().unwrap());
+        assert_eq!(added.title, "github.com");
+        assert_eq!(added.urls, ["https://github.com"]);
+        // Two logins now, so a form without a username can't say which one it changes.
+        assert_eq!(check("", "newer"), json!({"state": "new"}));
+    }
+
+    #[test]
+    fn keeps_the_newest_generated_passwords() {
+        let (_dir, session, ..) = session();
+        let generate = |max: usize| {
+            let request = json!({"id": 1, "type": "generate",
+                "url": "https://signup.example.org", "max_length": max});
+            ask(&session, request)["result"]["password"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let history = || -> Vec<(String, String)> {
+            let items = session.with(|v| v.list_items()).unwrap().items;
+            items
+                .iter()
+                .filter_map(|item| match &item.data {
+                    ItemData::Generated(g) => Some((g.title.clone(), g.password.clone())),
+                    _ => None,
+                })
+                .collect()
+        };
+
+        let first = generate(12);
+        assert_eq!(first.len(), 12);
+        assert_eq!(history(), [("example.org".to_owned(), first.clone())]);
+        let made: Vec<String> = (0..50).map(|_| generate(64)).collect();
+        let kept: Vec<String> = history()
+            .into_iter()
+            .map(|(_, password)| password)
+            .collect();
+        assert_eq!(kept, made);
     }
 
     /// Serves a pipe expecting `client`, then sends it one request the way the host does.
