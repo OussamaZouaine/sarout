@@ -11,7 +11,8 @@ const version = /^version = "([^"]+)"/m.exec(cargo)?.[1];
 export default defineConfig({
   manifestVersion: 3,
   // WXT's own version placeholder reads package.json, which has none.
-  zip: { artifactTemplate: `sarout-${version}-{{browser}}.zip` },
+  // The release's source archive is the whole repository, so WXT's own is not wanted.
+  zip: { artifactTemplate: `sarout-${version}-{{browser}}.zip`, zipSources: false },
   manifest: ({ browser }) => ({
     name: 'Sarout',
     version,
