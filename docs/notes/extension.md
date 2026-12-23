@@ -11,7 +11,7 @@ Rules for filling: `docs/FILL.md`. Messages to the app: `docs/PROTOCOL.md`.
 
 Phase 4: `entrypoints/page.content.ts` (every https page) starts `inline.ts` (the field menu's page side) and watches submits (`capture.ts`); `menu-sessions.ts` and `menu.ts` serve `entrypoints/menu`, `save.ts` serves `entrypoints/prompt`; `overlay.ts` puts both over the page.
 
-Minimum versions: Chrome 126 (`URL.parse`), Firefox 127 (grants `host_permissions` at install).
+Minimum versions: Chrome 126 (`URL.parse`), Firefox 140 (asks the user about data collection itself; the manifest declares logins and site addresses, which go to the app).
 
 ## Testing against a real browser
 
