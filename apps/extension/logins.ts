@@ -25,9 +25,9 @@ export interface Group {
 export type Failure = { error: string };
 export type Listing = { groups: Group[] } | Failure;
 
-type Ask = (request: object) => Promise<unknown>;
+export type Ask = (request: object) => Promise<unknown>;
 
-async function call(ask: Ask, request: object): Promise<{ result: unknown } | Failure> {
+export async function call(ask: Ask, request: object): Promise<{ result: unknown } | Failure> {
   let reply: unknown;
   try {
     reply = await ask({ id: 1, ...request });

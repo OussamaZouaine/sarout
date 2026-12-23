@@ -7,9 +7,11 @@ export default defineConfig({
   manifest: ({ browser }) => ({
     name: 'Sarout',
     description: 'Fill logins and generate passwords from your local Sarout vault.',
-    permissions: ['nativeMessaging', 'activeTab', 'scripting'],
+    permissions: ['nativeMessaging', 'activeTab', 'scripting', 'storage'],
     // Login forms in frames from other sites: activeTab covers only the tab's own origin.
     host_permissions: ['https://*/*'],
+    // Shown over web pages in frames.
+    web_accessible_resources: [{ resources: ['prompt.html'], matches: ['https://*/*'] }],
     // Chrome 126 is the first with URL.parse. Firefox 127 is the first to grant host_permissions
     // at install.
     ...(browser === 'firefox'

@@ -1,0 +1,34 @@
+main {
+  min-height: 0;
+}
+
+.title + .site {
+  margin-top: 4px;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.button {
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--muted);
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+}
+
+.button.primary {
+  background: var(--primary);
+  color: light-dark(white, oklch(0.17 0 0));
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}

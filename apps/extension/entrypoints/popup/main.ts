@@ -1,6 +1,7 @@
 import { browser } from 'wxt/browser';
 
 import type { Failure, Group, Listing, Login } from '../../logins';
+import { element, tile } from '../../ui';
 
 // A quick answer replaces nothing, so the popup doesn't flash.
 const LOADING_MS = 300;
@@ -25,13 +26,6 @@ const PROBLEMS: Record<string, [title: string, hint: string]> = {
   slow: ['Sarout isn’t answering', 'If this stays here, quit the Sarout app and start it again.'],
 };
 
-function element(tag: string, className: string, text = '') {
-  const node = document.createElement(tag);
-  node.className = className;
-  node.textContent = text;
-  return node;
-}
-
 function show(...nodes: Node[]) {
   document.querySelector('main')?.replaceChildren(...nodes);
 }
@@ -48,24 +42,14 @@ function problem(code: string) {
   notice(title, hint);
 }
 
-// Same hue as the desktop's Monogram.tsx, so an item has one colour in both places.
-function hue(title: string) {
-  let h = 0;
-  for (const c of title) h = (h * 31 + (c.codePointAt(0) ?? 0)) % 360;
-  return h;
-}
-
 function row({ title, username, item_id }: Login, { origin, frames }: Group) {
-  const tile = element('span', 'tile', [...title.trim()][0]?.toUpperCase() ?? '?');
-  tile.style.setProperty('--hue', String(hue(title)));
-  tile.ariaHidden = 'true';
   const text = element('span', 'text');
   text.append(
     element('span', 'name', title || 'Untitled'),
     element('span', 'username', username || 'No username'),
   );
   const button = element('button', 'login');
-  button.append(tile, text, element('span', 'action', 'Fill'));
+  button.append(tile(title), text, element('span', 'action', 'Fill'));
   button.addEventListener('click', () => {
     void request<Failure | { filled: true }>({ type: 'fill', origin, item_id, frames }, 'Filling…', () =>
       window.close(),
