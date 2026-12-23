@@ -6,60 +6,88 @@ type Field = Pick<HTMLInputElement, 'type' | 'autocomplete' | 'form'> &
 const has = (field: Field, token: string) =>
   field.autocomplete.toLowerCase().split(/\s+/).includes(token);
 
-/** What the page calls the field, for fields that don't declare `autocomplete`. */
-const hint = (field: Field) =>
-  [
-    field.name,
-    field.id,
+// Split into words, so that "dialog-inner" isn't a login and "renewalPortal" isn't new.
+const words = (parts: unknown[]) =>
+  parts
+    .join(' ')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ');
+
+const named = (field: Field) => words([field.name, field.id]);
+
+const described = (field: Field) =>
+  words([
     field.placeholder,
     field.getAttribute?.('aria-label'),
     ...[...(field.labels ?? [])].map((label) => label.textContent),
-  ]
-    .join(' ')
-    .toLowerCase();
+  ]);
+
+const hint = (field: Field) => `${named(field)} ${described(field)}`;
 
 // `getAttribute`: an input named `name` or `id` would shadow the form's property.
-const formHint = (form: HTMLFormElement | null) =>
-  ['id', 'name', 'action', 'class']
-    .map((name) => form?.getAttribute?.(name))
-    .join(' ')
-    .toLowerCase();
+const formWords = (form: HTMLFormElement | null, ...attributes: string[]) =>
+  words(attributes.map((name) => form?.getAttribute?.(name)));
 
-const ONE_TIME = /otp|one.?time|2fa|cvv|cvc|security.?code|verification.?code/;
-const NEW = /new|confirm|repeat|retype|re-?enter|again|create|choose/;
-const CURRENT = /current|old.?pass|\bold\b/;
-const SIGNUP = /sign.?up|regist|join|create.?account/;
-const SIGNIN = /sign.?in|log.?in/;
-const USERNAME = /user|log.?in|identifier|e-?mail/;
-const NAMES_AN_ACCOUNT = /user.?(name|id)|identifier/;
+const ONE_TIME = /\b(otp|one ?time|2 ?fa|cvv|cvc|pin|security ?code|verification ?code)\b/;
+const CONFIRM = /\b(confirm(ation)?|repeat|retype|re ?enter|again)\b|\b(confirm|repeat|retype) ?(pass|pw)|(pass|password|pw|pwd) ?(confirm|repeat|again)/;
+const NEW = /\b(new|create|choose)\b|\bnew ?(pass|pw)/;
+const CURRENT = /\b(current|old)\b|\b(current|old) ?(pass|pw)/;
+const SIGNUP = /\b(sign ?up|regist(er|ration)?|join|create ?(an )?account)(form)?\b/;
+const SIGNIN = /\b(user|member)?(sign ?in|log ?in)(form)?\b/;
+const USERNAME = /user|log ?in|identifier|e ?mail/;
+const NAMES_AN_ACCOUNT = /user ?(name|id)|identifier/;
 const NOT_USERNAME = /search|captcha|coupon|promo/;
 
 type Kind = 'current' | 'new' | 'other';
+
+// The class says too little about signups: "join" is a layout class in some CSS kits.
+const isSignup = (form: HTMLFormElement | null) =>
+  SIGNUP.test(formWords(form, 'id', 'name', 'action')) && !isSignin(form);
+const isSignin = (form: HTMLFormElement | null) =>
+  SIGNIN.test(formWords(form, 'id', 'name', 'action', 'class'));
 
 function declared(field: Field): Kind | undefined {
   if (has(field, 'one-time-code')) return 'other';
   if (has(field, 'new-password')) return 'new';
   if (has(field, 'current-password')) return 'current';
-  const text = hint(field);
-  if (ONE_TIME.test(text)) return 'other';
-  if (CURRENT.test(text)) return 'current';
-  return NEW.test(text) ? 'new' : undefined;
-}
-
-function kind(field: Field, passwords: Field[]): Kind {
-  const own = declared(field);
-  if (own) return own;
-  const together = passwords.filter((p) => p.form === field.form && declared(p) !== 'other');
-  // Password and confirmation, or old, new and confirmation.
-  if (together.length > 1) {
-    if (together.some((p) => declared(p) === 'current')) return 'new';
-    return together.length > 2 && together[0] === field ? 'current' : 'new';
+  if (ONE_TIME.test(hint(field))) return 'other';
+  // The name before the description: "Differs from your current password" is on a new one.
+  for (const text of [named(field), described(field)]) {
+    if (NEW.test(text) || CONFIRM.test(text)) return 'new';
+    if (CURRENT.test(text)) return 'current';
   }
-  const form = formHint(field.form);
-  return SIGNUP.test(form) && !SIGNIN.test(form) ? 'new' : 'current';
+  return undefined;
 }
 
 const isText = (field: Field) => ['text', 'email', 'tel'].includes(field.type);
+
+/** The passwords that belong together: same form, with no other text to type between them. */
+function run<T extends Field>(inputs: T[], field: T): T[] {
+  let current: T[] = [];
+  for (const input of inputs.filter((i) => i.form === field.form)) {
+    if (input.type === 'password') {
+      if (declared(input) !== 'other') current.push(input);
+    } else if (isText(input)) {
+      if (current.includes(field)) break;
+      current = [];
+    }
+  }
+  return current;
+}
+
+function kind<T extends Field>(inputs: T[], field: T): Kind {
+  const own = declared(field);
+  if (own) return own;
+  const together = run(inputs, field);
+  if (together.length < 2) return isSignup(field.form) ? 'new' : 'current';
+  const others = together.filter((p) => p !== field);
+  if (others.some((p) => CONFIRM.test(hint(p)) || declared(p) === 'current')) return 'new';
+  const declaredNew = together.findIndex((p) => declared(p) === 'new');
+  if (declaredNew >= 0) return together.indexOf(field) < declaredNew ? 'current' : 'new';
+  // Password and confirmation, or old, new and confirmation.
+  return together.length > 2 && together[0] === field ? 'current' : 'new';
+}
 
 /** The username that goes with `password`: in the same form, and before it unless declared. */
 export function usernameFor<T extends Field>(inputs: T[], password: T): T | undefined {
@@ -82,26 +110,34 @@ function lonelyUsername<T extends Field>(inputs: T[]) {
     // An email field alone is usually a newsletter box, unless its form is for signing in.
     texts.find((i) => {
       const text = hint(i);
-      const form = formHint(i.form);
-      if (NOT_USERNAME.test(text) || SIGNUP.test(form)) return false;
-      return (SIGNIN.test(form) ? USERNAME : NAMES_AN_ACCOUNT).test(text);
+      if (NOT_USERNAME.test(text) || isSignup(i.form)) return false;
+      return (isSignin(i.form) ? USERNAME : NAMES_AN_ACCOUNT).test(text);
     })
   );
 }
 
-/** `inputs` are the visible ones, in document order. */
+/**
+ * `inputs` are the displayed ones, in document order. `hidden` ones can't be picked but still say
+ * what the others are: a change form doesn't become a login when its first field is covered.
+ */
 export function pick<T extends Field>(
   inputs: T[],
+  hidden: ReadonlySet<T> = new Set(),
 ): { username?: T; password?: T; newPasswords: T[] } {
-  const passwords = inputs.filter((i) => i.type === 'password');
-  const current = passwords.filter((i) => kind(i, passwords) === 'current');
-  const newPasswords = passwords.filter((i) => kind(i, passwords) === 'new');
+  const usable = inputs.filter((i) => !hidden.has(i));
+  const passwords = usable.filter((i) => i.type === 'password');
+  const current = passwords.filter((i) => kind(inputs, i) === 'current');
+  const newPasswords = passwords.filter((i) => kind(inputs, i) === 'new');
   const password = current.find((i) => has(i, 'current-password')) ?? current[0];
-  if (password) return { username: usernameFor(inputs, password), password, newPasswords };
-  return { username: lonelyUsername(inputs), newPasswords };
+  if (password) return { username: usernameFor(usable, password), password, newPasswords };
+  // Names are only guessed at on a page with no password field at all.
+  const username = inputs.some((i) => i.type === 'password')
+    ? usable.find((i) => isText(i) && has(i, 'username'))
+    : lonelyUsername(usable);
+  return { username, newPasswords };
 }
 
-/** Content scripts may look into closed shadow roots too, each browser in its own way. */
+// Content scripts may look into closed shadow roots too, each browser in its own way.
 export function shadowOf(element: Element): ShadowRoot | null {
   if (!(element instanceof HTMLElement)) return null;
   const { openOrClosedShadowRoot } = element as { openOrClosedShadowRoot?: ShadowRoot | null };
@@ -116,7 +152,6 @@ export function shadowOf(element: Element): ShadowRoot | null {
   );
 }
 
-/** Every input of the page, those inside shadow roots included. */
 export function allInputs(root: ParentNode = document): HTMLInputElement[] {
   return [...root.querySelectorAll('*')].flatMap((element) => {
     if (element instanceof HTMLInputElement) return [element];
@@ -137,12 +172,13 @@ const ON_SCREEN_MS = 300;
 
 /** Like `findFields`, but passes over the fields that something hides. Scrolls the page. */
 export async function findReachableFields(): Promise<ReturnType<typeof findFields>> {
-  let inputs = displayed();
+  const inputs = displayed();
+  const hidden = new Set<HTMLInputElement>();
   for (let i = 0; i < MAX_TRIES; i++) {
-    const picked = pick(inputs);
-    const hidden = await firstUnreachable([picked.username, picked.password]);
-    if (!hidden) return picked;
-    inputs = inputs.filter((i) => i !== hidden);
+    const picked = pick(inputs, hidden);
+    const covered = await firstUnreachable([picked.username, picked.password]);
+    if (!covered) return picked;
+    hidden.add(covered);
   }
   return { newPasswords: [] };
 }

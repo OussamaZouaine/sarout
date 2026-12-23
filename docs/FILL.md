@@ -17,12 +17,12 @@ A click is good for one fill, for at most 4 seconds. The form is never submitted
 
 ## Fields
 
-Only an `<input>` that is enabled, editable and visible counts, including those in shadow roots, open or closed. `autocomplete` decides first; where a page doesn't say, the field's name, ID, placeholder and labels and the form's ID, name, action and class do (patterns in `fields.ts`).
+Only an `<input>` that is enabled, editable and visible counts, including those in shadow roots, open or closed. `autocomplete` decides first; where a page doesn't say, whole words of the field's name and ID, then of its placeholder and labels, then of the form's attributes do (patterns in `fields.ts`). Fields are classified before any is found to be covered.
 
-- **Kind of password field:** current, new or neither (a one-time or card security code). Two password fields in a form are a new password and its confirmation, three are the current one then the new one twice, and a lone one in a signup form is new.
+- **Kind of password field:** current, new or neither (a one-time code, card code or PIN). Password fields in one form with no text field between them belong together: two are a new password and its confirmation, three are the current one then the new one twice, and one before a declared new one is current. A lone one in a signup form is new.
 - **Password:** the first current one, `autocomplete="current-password"` before the rest. New ones are never filled from a saved login.
 - **Username:** one with `autocomplete="username"` in the password's form, else the last email or account-named field before the password in that form, else the last text field before it. Fields outside any form count as one form.
-- **No password field** (first step of a multi-step login): a field with `autocomplete="username"`, one named as a user name or identifier, or an email field in a sign-in form. The user clicks again on the password step.
+- **No password field on the page** (first step of a multi-step login): a field with `autocomplete="username"`, one named as a user name or identifier, or an email field in a sign-in form. The user clicks again on the password step.
 
 ## Visible
 
