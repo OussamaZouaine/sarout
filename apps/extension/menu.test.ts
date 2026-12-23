@@ -43,3 +43,12 @@ test('keeps one generated password per tab and origin until another is asked for
     state: 'locked',
   });
 });
+
+test('forgets a generated password in time, and replaces one too long for the field', async () => {
+  const store = memory();
+  const ask = app();
+  const expire = vi.fn();
+  const first = await view(store, ask, 1, ORIGIN, 'signup', { expire });
+  expect(expire).toHaveBeenCalledWith('made:1', expect.any(Number));
+  expect(await view(store, ask, 1, ORIGIN, 'signup', { maxLength: 8 })).not.toEqual(first);
+});
