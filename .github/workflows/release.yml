@@ -35,15 +35,22 @@ jobs:
           tool: cargo-deny
       - run: cargo deny check
       - run: pnpm --filter sarout-desktop tauri build -- --locked
-      - name: Checksum
+      - run: pnpm --filter sarout-extension zip
+      - run: pnpm --filter sarout-extension zip:firefox
+      # Firefox Add-ons asks for the source of minified code; the whole repository, since the
+      # build reads the workspace files and Cargo.toml.
+      - name: Collect and checksum
         shell: bash
-        run: cd target/release/bundle/nsis && sha256sum *-setup.exe > SHA256SUMS.txt
+        run: |
+          mkdir release
+          cp target/release/bundle/nsis/*-setup.exe release/
+          cp apps/extension/.output/*-chrome.zip apps/extension/.output/*-firefox.zip release/
+          git archive --format=zip -o "release/sarout-${GITHUB_REF_NAME#v}-source.zip" HEAD
+          cd release && sha256sum *-setup.exe *.zip > SHA256SUMS.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: installer
-          path: |
-            target/release/bundle/nsis/*-setup.exe
-            target/release/bundle/nsis/SHA256SUMS.txt
+          name: release
+          path: release/*
           if-no-files-found: error
 
   # Only this job can write to the repository, and it runs none of the dependencies' code.
@@ -55,11 +62,11 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: installer
+          name: release
       - name: Draft the pre-release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" *-setup.exe SHA256SUMS.txt \
+          gh release create "$GITHUB_REF_NAME" *-setup.exe *.zip SHA256SUMS.txt \
             --repo "$GITHUB_REPOSITORY" --draft --prerelease --verify-tag --title "Sarout $GITHUB_REF_NAME" \
             --notes "Early, unaudited preview. Do not store real passwords in it. The installer is not code-signed, so Windows SmartScreen warns before running it."
