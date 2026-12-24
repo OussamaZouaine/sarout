@@ -26,8 +26,10 @@ export function Import({ onImported }: { onImported: () => void }) {
     setError(null);
     return invoke<T>(command).then(then, (e: unknown) => {
       setError(String(e));
-      // The backend drops the file when a step fails, except after a successful import.
-      setStep((s) => (s.kind === 'confirm' ? { kind: 'choose' } : s));
+      // The backend drops the file when reading or importing fails; a failed delete keeps it.
+      if (command !== 'delete_import_file') {
+        setStep((s) => (s.kind === 'confirm' ? { kind: 'choose' } : s));
+      }
     });
   }
 
@@ -56,22 +58,39 @@ export function Import({ onImported }: { onImported: () => void }) {
         <div role="group" aria-label="Import" className="flex flex-col gap-3 rounded-2xl bg-muted p-4">
           <p className="text-sm font-medium break-all">{step.preview.file}</p>
           <p role="status" className="text-sm text-muted-foreground">
-            {step.preview.new} new · {step.preview.already_saved} already saved ·{' '}
+            {step.preview.new} new · {step.preview.already_saved} already saved or repeated ·{' '}
             {step.preview.no_password} without a password
           </p>
+          {step.preview.new === 0 && (
+            <p className="text-sm">
+              There is nothing to import. The file still holds your passwords in plain text.
+            </p>
+          )}
           <div className="flex gap-2">
-            <Button
-              autoFocus
-              disabled={step.preview.new === 0}
-              onClick={() =>
-                run<number>('run_import', (added) => {
-                  setStep({ kind: 'done', added, deleted: false });
-                  onImported();
-                })
-              }
-            >
-              Import {logins(step.preview.new)}
-            </Button>
+            {step.preview.new === 0 ? (
+              <Button
+                variant="destructive"
+                onClick={() =>
+                  run('delete_import_file', () =>
+                    setStep({ kind: 'done', added: 0, deleted: true }),
+                  )
+                }
+              >
+                Delete the file
+              </Button>
+            ) : (
+              <Button
+                autoFocus
+                onClick={() =>
+                  run<number>('run_import', (added) => {
+                    setStep({ kind: 'done', added, deleted: false });
+                    onImported();
+                  })
+                }
+              >
+                Import {logins(step.preview.new)}
+              </Button>
+            )}
             <Button
               variant="outline"
               onClick={() => run('cancel_import', () => setStep({ kind: 'choose' }))}
@@ -90,7 +109,7 @@ export function Import({ onImported }: { onImported: () => void }) {
         <Alert>
           <IconCheck />
           <AlertDescription className="flex flex-col items-start gap-2">
-            <span>{logins(step.added)} imported.</span>
+            {step.added > 0 && <span>{logins(step.added)} imported.</span>}
             {step.deleted ? (
               <span>The CSV file is deleted.</span>
             ) : (
