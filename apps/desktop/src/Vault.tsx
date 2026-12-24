@@ -118,6 +118,8 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
   const selected = items?.find((i) => i.id === selectedId) ?? null;
   const selectedShown = selected && shown.includes(selected);
   const viewing = mode.kind === 'view';
+  // Nothing to lose: the list, search and new items work from Settings too, which they close.
+  const free = viewing || (mode.kind === 'settings' && !changingPassword);
 
   useEffect(() => {
     if (focusNext.current === 'detail' && detailTitle.current) {
@@ -169,7 +171,7 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
     setQuery(text);
     setDeleting(null);
     const needle = text.trim().toLowerCase();
-    const top = needle && viewing ? matching(needle)[0] : undefined;
+    const top = needle && free ? matching(needle)[0] : undefined;
     if (top) select(top.id);
   }
 
@@ -198,7 +200,13 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
     }
     setDeleting(null);
     invoke('delete_item', { id }).then(
-      () => removed(id),
+      () => {
+        // Not `removed`: a form opened while this ran must stay.
+        if (document.activeElement === list.current) focusNext.current = 'list';
+        setItems((l) => l && l.filter((i) => i.id !== id));
+        setSelectedId((s) => (s === id ? null : s));
+        setReloads((n) => n + 1);
+      },
       (e: unknown) => setError(String(e)),
     );
   }
@@ -241,8 +249,6 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
 
   // Returns false when the key is left to do what it normally does.
   function shortcut(pressed: string, target: EventTarget | null) {
-    // New items and filters work from Settings too, which they close.
-    const free = viewing || (mode.kind === 'settings' && !changingPassword);
     const filterAt = /^Ctrl\+([1-4])$/.exec(pressed);
     if (pressed === 'Ctrl+F' || pressed === 'Ctrl+K') {
       search.current?.focus();
@@ -300,7 +306,7 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
   });
 
   function onSearchKey(e: KeyboardEvent<HTMLInputElement>) {
-    if (!shown.length || !viewing) return;
+    if (!shown.length || !free) return;
     // Home and End keep moving the caret.
     const next = e.key === 'ArrowDown' || e.key === 'ArrowUp' ? step(e.key) : null;
     if (next !== null) {
@@ -598,7 +604,8 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
             </Alert>
           )}
           {viewing && selectedShown && deleting === selected.id && (
-            <Alert variant="destructive">
+            // Scrolled to: a second press must not delete what the first never showed.
+            <Alert variant="destructive" ref={(el) => el?.scrollIntoView({ block: 'nearest' })}>
               <IconAlertTriangle />
               <AlertDescription>
                 Press Delete again to delete “{selected.title || 'this item'}”. This can’t be undone.

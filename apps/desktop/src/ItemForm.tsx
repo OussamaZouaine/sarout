@@ -272,7 +272,14 @@ export function ItemForm({
             {confirmDelete ? 'Confirm delete' : 'Delete'}
           </Button>
         )}
-        <Button type="button" variant="outline" className="ml-auto" onClick={leave} disabled={busy}>
+        <Button
+          type="button"
+          variant="outline"
+          className="ml-auto"
+          // The second click of a double click must not confirm the discard.
+          onClick={(e) => e.detail < 2 && leave()}
+          disabled={busy}
+        >
           {discarding ? 'Discard changes' : 'Cancel'}
         </Button>
         <Button type="submit" form="item-form" title="Save (Ctrl+S)" disabled={busy || !data}>
