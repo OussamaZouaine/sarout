@@ -47,8 +47,8 @@ pnpm install && pnpm lint && pnpm test
 
 ## State (2026-12-24)
 
-- Windows Hello as an optional second step at unlock: PR #46, review fixes not retested live (`docs/notes/desktop-hello.md`). Next: authenticator (TOTP) codes for saved sites, with its own plan.
-- Emergency kit as PDF (`kit_pdf.rs`, `SaveKit.tsx`): PR #47, stacked on #46. The page's wording names UI labels (restore, "Use your emergency kit instead"): change them together. No password is asked only while the kit is unconfirmed.
+- Windows Hello as an optional second step at unlock is merged (PR #46, `docs/notes/desktop-hello.md`). Next: authenticator (TOTP) codes for saved sites, with its own plan.
+- Emergency kit as PDF is merged (PR #47, `kit_pdf.rs`, `SaveKit.tsx`). The page's wording names UI labels (restore, "Use your emergency kit instead"): change them together. No password is asked only while the kit is unconfirmed.
 - v0.4.0: keyboard shortcuts (PR #44) and CSV import from a browser (PR #43, `docs/notes/desktop-import.md`). Open: the Firefox add-on upload for it (user, `docs/notes/release.md`).
 - v0.2.0 is published. Phase 3 (autofill, PRs #33–#35 and slice 4) is merged: named-pipe server (`src-tauri/src/ipc.rs`), `crates/sarout-host`, `installer/` (manifests, NSIS hooks, `register-dev.ps1`), popup and fill; spec in `docs/PROTOCOL.md`, rules in `docs/FILL.md`. Extension IDs are in `apps/extension/identity.ts`; the Chrome private key is the user's, in `~/.sarout/chrome-extension-key.pem`, never in the repo. Open: Chrome Web Store registration (user, later).
 - Phase 4 (release steps: `docs/notes/release.md`). Decided: the content script runs on every https page, a save is confirmed in the browser, generator history is the last 50 `generated` items (v0.2.0 shows them as unreadable). Known limit: a password-only change on a site with several accounts offers a new login. Extension files and QA: `docs/notes/extension.md`.
