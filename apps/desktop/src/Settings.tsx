@@ -203,6 +203,8 @@ const changeError = (e: unknown) =>
 
 function MasterPassword({ busy, setBusy }: { busy: boolean; setBusy: (busy: boolean) => void }) {
   const [values, setValues] = useState({ current: '', new: '', repeat: '' });
+  // `busy` is shared with the other sections; only our own change relabels the button.
+  const [changing, setChanging] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<{ field: FieldName | null; message: string } | null>(null);
   const form = useRef<HTMLFormElement>(null);
@@ -225,6 +227,7 @@ function MasterPassword({ busy, setBusy }: { busy: boolean; setBusy: (busy: bool
       return;
     }
     setBusy(true);
+    setChanging(true);
     try {
       await invoke('change_password', { current: values.current, new: values.new });
       setValues({ current: '', new: '', repeat: '' });
@@ -232,6 +235,7 @@ function MasterPassword({ busy, setBusy }: { busy: boolean; setBusy: (busy: bool
     } catch (e) {
       setError(changeError(e));
     }
+    setChanging(false);
     setBusy(false);
   }
 
@@ -285,8 +289,8 @@ function MasterPassword({ busy, setBusy }: { busy: boolean; setBusy: (busy: bool
             </Alert>
           )}
           <Button type="submit" className="self-start" disabled={busy}>
-            {busy && <Spinner data-icon="inline-start" aria-hidden />}
-            {busy ? 'Changing…' : 'Change password'}
+            {changing && <Spinner data-icon="inline-start" aria-hidden />}
+            {changing ? 'Changing…' : 'Change password'}
           </Button>
         </FieldGroup>
       </form>
