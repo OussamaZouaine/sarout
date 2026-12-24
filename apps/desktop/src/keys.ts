@@ -10,15 +10,17 @@ export function chord(e: Stroke): string | null {
 }
 
 function keyName({ key, code }: Stroke) {
-  // The physical key, so Ctrl+L still locks on an Arabic or Cyrillic layout.
-  if (/^Key[A-Z]$/.test(code)) {
-    // Except for punctuation: AZERTY has its comma where QWERTY has M.
-    return key === ',' || key === '/' || key === '?' ? (key === '?' ? '/' : key) : code.slice(3);
-  }
+  // What the layout prints wins, so Ctrl+Z on Dvorak is not the key QWERTY has there.
+  if (/^[a-z]$/i.test(key)) return key.toUpperCase();
+  if (key === ',') return ',';
+  if (key === '/' || key === '?') return '/';
   const digit = /^(?:Digit|Numpad)(\d)$/.exec(code);
   if (digit) return digit[1];
-  if (key === ',' || code === 'Comma') return ',';
-  if (key === '/' || key === '?' || code === 'Slash') return '/';
+  if (/^[!-~]$/.test(key)) return key;
+  // A layout without Latin letters: the physical key, so Ctrl+L still locks in Arabic or Cyrillic.
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+  if (code === 'Comma') return ',';
+  if (code === 'Slash') return '/';
   return key;
 }
 
@@ -35,6 +37,9 @@ const BROWSER = new Set([
   'Ctrl+P',
   'Ctrl+R',
   'Ctrl+Shift+R',
+  'Ctrl+Shift+P',
+  // Save page. The item form's own Ctrl+S still runs.
+  'Ctrl+S',
 ]);
 
 export function blockBrowserKeys(e: KeyboardEvent) {
