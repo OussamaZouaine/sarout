@@ -349,6 +349,21 @@ impl UnlockedVault {
     }
 
     pub fn add_item(&mut self, vault_id: Uuid, data: &ItemData) -> Result<Uuid> {
+        self.insert(vault_id, data)
+    }
+
+    /// All of them or none, so a failure can't leave half an import behind.
+    pub fn add_items(&mut self, vault_id: Uuid, items: &[ItemData]) -> Result<()> {
+        // Rolled back when dropped without a commit.
+        let transaction = self.conn.unchecked_transaction()?;
+        for data in items {
+            self.insert(vault_id, data)?;
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
+    fn insert(&self, vault_id: Uuid, data: &ItemData) -> Result<Uuid> {
         let key = self
             .keys
             .get(&vault_id)
