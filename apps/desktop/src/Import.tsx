@@ -39,7 +39,7 @@ export function Import({ onImported }: { onImported: () => void }) {
     });
 
   return (
-    <section aria-labelledby="import-title" className="flex flex-col gap-4">
+    <section aria-labelledby="import-title" className="flex flex-col gap-4 border-t pt-8">
       <div>
         <h3 id="import-title" className="font-heading text-base font-semibold">
           Import passwords
