@@ -13,6 +13,12 @@ pub enum Error {
     MissingSecretKey,
     #[error("this Windows account can't read the stored Secret Key")]
     UnreadableSecretKey,
+    #[error("Windows Hello was cancelled")]
+    HelloCancelled,
+    #[error("Windows Hello can't open the Secret Key any more: use your emergency kit")]
+    HelloUnavailable,
+    #[error("Windows Hello failed: try again")]
+    HelloFailed,
     #[error("item {0} failed to decrypt")]
     ItemCorrupted(Uuid),
     #[error("vault {0} failed to decrypt")]
