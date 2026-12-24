@@ -42,7 +42,7 @@ export function Settings({
         </Button>
       </header>
       <WindowsHello busy={busy} setBusy={onBusy} />
-      <Kit busy={busy} />
+      <Kit busy={busy} setBusy={onBusy} />
       <Import onImported={onImported} />
       <MasterPassword busy={busy} setBusy={onBusy} />
       <Backup />
@@ -149,7 +149,7 @@ function WindowsHello({ busy, setBusy }: { busy: boolean; setBusy: (busy: boolea
   );
 }
 
-function Kit({ busy }: { busy: boolean }) {
+function Kit({ busy, setBusy }: { busy: boolean; setBusy: (busy: boolean) => void }) {
   const [password, setPassword] = useState('');
 
   return (
@@ -176,7 +176,7 @@ function Kit({ busy }: { busy: boolean }) {
               required
             />
           </Field>
-          <SaveKit password={password} disabled={busy} onSaved={() => setPassword('')} />
+          <SaveKit password={password} disabled={busy} onSaved={() => setPassword('')} onBusy={setBusy} />
         </FieldGroup>
       </form>
     </section>

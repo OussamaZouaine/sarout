@@ -60,9 +60,13 @@ pub fn render(kit: &str, date: &str) -> Zeroizing<Vec<u8>> {
         (
             22,
             Body,
-            "On the unlock screen, choose \"Use your emergency kit instead\", then type the",
+            "If Sarout asks for your Secret Key, type it with your master password.",
         ),
-        (18, Body, "Secret Key and your master password."),
+        (
+            18,
+            Body,
+            "If it asks only for your password, choose \"Use your emergency kit instead\".",
+        ),
         (40, Heading, "Keep it safe"),
         (
             22,
