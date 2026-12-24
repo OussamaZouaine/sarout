@@ -10,8 +10,13 @@ import { Textarea } from '@/components/ui/textarea';
 import { CopyButton } from './CopyButton';
 import { Generator } from './Generator';
 import { type Editable, blankItem } from './items';
+import { chord, dialogOpen } from './keys';
 
 type Target = { id: string } | { kind: Editable['type'] };
+
+// The empty website slot the field keeps while typing is not a change.
+const snapshot = (item: Editable) =>
+  JSON.stringify(item.type === 'login' ? { ...item, urls: item.urls.filter(Boolean) } : item);
 
 export function ItemForm({
   target,
@@ -35,6 +40,9 @@ export function ItemForm({
   const [data, setData] = useState<Editable | null>(() =>
     'kind' in target ? blankItem(target.kind) : null,
   );
+  // As opened, to tell whether leaving would lose anything.
+  const [original, setOriginal] = useState(() => (data ? snapshot(data) : ''));
+  const [discarding, setDiscarding] = useState(false);
   const [reveal, setReveal] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -45,7 +53,11 @@ export function ItemForm({
     if (id === null) return;
     let stale = false;
     invoke<Editable>('get_item', { id })
-      .then((item) => !stale && setData(item))
+      .then((item) => {
+        if (stale) return;
+        setData(item);
+        setOriginal(snapshot(item));
+      })
       .catch((e: unknown) => !stale && setError(String(e)));
     return () => {
       stale = true;
@@ -53,6 +65,7 @@ export function ItemForm({
   }, [id]);
 
   function patch(change: Partial<Editable>) {
+    setDiscarding(false);
     setData((d) => (d ? ({ ...d, ...change } as Editable) : d));
   }
 
@@ -77,6 +90,39 @@ export function ItemForm({
     const clean = data.type === 'login' ? { ...data, urls: data.urls.filter(Boolean) } : data;
     void run(() => invoke<string>('save_item', { id, data: clean, loaded }), onSaved);
   }
+
+  // With unsaved changes, the first try only warns.
+  function leave() {
+    if (data && !discarding && snapshot(data) !== original) setDiscarding(true);
+    else onCancel();
+  }
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      const pressed = chord(e);
+      if (!pressed || e.isComposing || dialogOpen()) return;
+      if (pressed === 'Escape') {
+        if (e.defaultPrevented) return;
+        // Not on key repeat: holding the key must not discard.
+        if (e.repeat || busy) return;
+        if (generating) {
+          setGenerating(false);
+          document.getElementById('item-password')?.focus();
+        } else leave();
+      } else if (pressed === 'Ctrl+S') {
+        if (!busy) document.querySelector<HTMLFormElement>('#item-form')?.requestSubmit();
+      } else if (pressed === 'Ctrl+G' && data?.type === 'login') {
+        setGenerating(!generating);
+      } else if (pressed === 'Ctrl+H' && data?.type === 'login') {
+        setReveal(!reveal);
+      } else {
+        return;
+      }
+      e.preventDefault();
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   const heading = id ? 'Edit item' : data?.type === 'note' ? 'New note' : 'New login';
 
@@ -153,6 +199,7 @@ export function ItemForm({
                         size="icon"
                         aria-label={reveal ? 'Hide password' : 'Show password'}
                         aria-pressed={reveal}
+                        title={reveal ? 'Hide password (Ctrl+H)' : 'Show password (Ctrl+H)'}
                         onClick={() => setReveal(!reveal)}
                       >
                         {reveal ? <IconEyeOff aria-hidden /> : <IconEye aria-hidden />}
@@ -171,6 +218,7 @@ export function ItemForm({
                         variant="ghost"
                         size="icon"
                         aria-label="Generate a password"
+                        title="Generate a password (Ctrl+G)"
                         aria-expanded={generating}
                         onClick={() => setGenerating(!generating)}
                       >
@@ -224,14 +272,17 @@ export function ItemForm({
             {confirmDelete ? 'Confirm delete' : 'Delete'}
           </Button>
         )}
-        <Button type="button" variant="outline" className="ml-auto" onClick={onCancel} disabled={busy}>
-          Cancel
+        <Button type="button" variant="outline" className="ml-auto" onClick={leave} disabled={busy}>
+          {discarding ? 'Discard changes' : 'Cancel'}
         </Button>
-        <Button type="submit" form="item-form" disabled={busy || !data}>
+        <Button type="submit" form="item-form" title="Save (Ctrl+S)" disabled={busy || !data}>
           {busy && <Spinner data-icon="inline-start" aria-hidden />}
           Save
         </Button>
       </div>
+      <p role="status" className="-mt-3 text-right text-sm text-muted-foreground empty:hidden">
+        {discarding && 'Unsaved changes. Press Esc again to discard them.'}
+      </p>
     </section>
   );
 }

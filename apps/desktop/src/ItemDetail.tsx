@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { CopyButton } from './CopyButton';
 import type { ItemData, ItemSummary } from './items';
+import { chord, dialogOpen } from './keys';
 import { Monogram } from './Monogram';
 import { Secret } from './Secret';
 
@@ -45,6 +46,18 @@ export function ItemDetail({
     };
     // onError is a fresh closure each render; listing it would refetch on every render.
   }, [item.id, item.updated_at]);
+
+  const hidden = data?.type === 'login' || data?.type === 'generated' ? data.password : '';
+  useEffect(() => {
+    if (!hidden) return;
+    function onKey(e: KeyboardEvent) {
+      if (chord(e) !== 'Ctrl+H' || dialogOpen()) return;
+      e.preventDefault();
+      setReveal((r) => !r);
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [hidden]);
 
   const title = item.title || 'Untitled';
   const login = data?.type === 'login' ? data : null;
@@ -142,6 +155,7 @@ export function ItemDetail({
                   size="icon"
                   aria-label={reveal ? 'Hide password' : 'Show password'}
                   aria-pressed={reveal}
+                  title={reveal ? 'Hide password (Ctrl+H)' : 'Show password (Ctrl+H)'}
                   disabled={!secret.password}
                   onClick={() => setReveal(!reveal)}
                 >
