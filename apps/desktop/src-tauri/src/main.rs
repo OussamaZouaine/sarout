@@ -17,8 +17,8 @@ use std::sync::atomic::Ordering;
 use autolock::{LastLock, TypedKey};
 use clipboard::Clipboard;
 use sarout_core::{
-    DpapiKeyStore, GeneratorOptions, ItemData, KdfParams, LockedVault, UnlockedVault,
-    default_vault_path, generate,
+    DpapiKeyStore, GeneratorOptions, ItemData, KdfParams, KeyState, LockedVault, SecretKeyStore,
+    UnlockedVault, default_vault_path, generate,
 };
 use session::Session;
 use tauri::{AppHandle, Manager, RunEvent, State, WebviewWindow, WindowEvent};
@@ -74,9 +74,53 @@ async fn unlock(
     .map_err(|e| format!("unlocking the vault failed: {e}"))?
 }
 
+// Async, like every command that asks Windows Hello something: waiting for it on the main thread
+// can deadlock.
 #[tauri::command]
-fn needs_secret_key() -> bool {
-    DpapiKeyStore::default_location().is_ok_and(|keys| session::needs_secret_key(&keys))
+async fn needs_secret_key() -> bool {
+    tauri::async_runtime::spawn_blocking(|| {
+        DpapiKeyStore::default_location().is_ok_and(|keys| session::needs_secret_key(&keys))
+    })
+    .await
+    .unwrap_or(false)
+}
+
+#[derive(serde::Serialize)]
+struct HelloStatus {
+    on: bool,
+    supported: bool,
+}
+
+#[tauri::command]
+async fn hello_status() -> Result<HelloStatus, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let keys = DpapiKeyStore::default_location().map_err(|e| e.to_string())?;
+        let state = keys.state().map_err(|e| e.to_string())?;
+        Ok(HelloStatus {
+            on: matches!(state, KeyState::Hello { .. }),
+            supported: DpapiKeyStore::hello_supported(),
+        })
+    })
+    .await
+    .map_err(|e| format!("checking Windows Hello failed: {e}"))?
+}
+
+#[tauri::command]
+async fn set_hello(
+    app: AppHandle,
+    current: Zeroizing<String>,
+    on: bool,
+) -> Result<(), session::ChangeError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = app.state::<Session>();
+        let path = default_vault_path().ok_or("APPDATA is not set")?;
+        let key_store = DpapiKeyStore::default_location()?;
+        let key = session::verified_key(&session, &path, &current, &key_store, KdfParams::DEFAULT)?;
+        key_store.set_hello(&key, on)?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("changing Windows Hello failed: {e}"))?
 }
 
 #[tauri::command]
@@ -378,6 +422,8 @@ fn main() {
             create_vault,
             unlock,
             needs_secret_key,
+            hello_status,
+            set_hello,
             secret_key_typed,
             recover,
             change_password,

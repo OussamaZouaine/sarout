@@ -4,8 +4,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use sarout_core::{
-    Error, Generated, ItemData, KdfParams, LockedVault, SecretKey, SecretKeyStore, UnlockedVault,
-    check_master_password, create_account,
+    Error, Generated, ItemData, KdfParams, KeyState, LockedVault, SecretKey, SecretKeyStore,
+    UnlockedVault, check_master_password, create_account,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -390,8 +390,35 @@ pub fn restore(backup: &Path, path: &Path, key_store: &dyn SecretKeyStore) -> Re
     }
 }
 
+/// The Secret Key, once `password` has been shown to open the vault with it. For changes to how the
+/// key is stored, which someone at an unattended PC must not be able to make.
+pub fn verified_key(
+    session: &Session,
+    path: &Path,
+    password: &str,
+    key_store: &dyn SecretKeyStore,
+    kdf: KdfParams,
+) -> Result<SecretKey, ChangeError> {
+    session.unlocked_epoch()?;
+    let secret_key = key_store.load()?.ok_or(Error::MissingSecretKey)?;
+    LockedVault::open(path)?
+        .unlock(password, &secret_key, &kdf)
+        .map_err(|e| match e {
+            Error::WrongCredentials => ChangeError {
+                field: Some("current"),
+                message: "the current master password is wrong".into(),
+            },
+            e => e.into(),
+        })?;
+    Ok(secret_key)
+}
+
+/// True when only the emergency kit can open the vault. Never prompts.
 pub fn needs_secret_key(key_store: &dyn SecretKeyStore) -> bool {
-    matches!(key_store.load(), Ok(None) | Err(Error::UnreadableSecretKey))
+    matches!(
+        key_store.state(),
+        Ok(KeyState::Missing | KeyState::Unreadable | KeyState::Hello { available: false })
+    )
 }
 
 pub fn recover(
@@ -402,18 +429,18 @@ pub fn recover(
     key_store: &dyn SecretKeyStore,
     kdf: KdfParams,
 ) -> Result<(), String> {
-    let unreadable = match key_store.load() {
-        Ok(None) => false,
-        Err(Error::UnreadableSecretKey) => true,
-        Ok(Some(_)) => return Err("a Secret Key is already stored".into()),
-        Err(e) => return Err(e.to_string()),
+    // A key behind Windows Hello may be replaced too: the way back in if Hello stops working.
+    let replace = match key_store.state().map_err(|e| e.to_string())? {
+        KeyState::Missing => false,
+        KeyState::Unreadable | KeyState::Hello { .. } => true,
+        KeyState::Stored => return Err("a Secret Key is already stored".into()),
     };
     let secret_key = SecretKey::parse(kit).map_err(|e| e.to_string())?;
     let vault = LockedVault::open(path)
         .and_then(|locked| locked.unlock(password, &secret_key, &kdf))
         .map_err(|e| e.to_string())?;
     opening.finish_after(vault, || {
-        if unreadable {
+        if replace {
             key_store.set_aside_unreadable()?;
         }
         key_store.save(&secret_key)
@@ -692,6 +719,64 @@ mod tests {
 
         try_recover(PASSWORD).unwrap();
         assert!(!needs_secret_key(&keys));
+    }
+
+    /// A key behind a Windows Hello that still works; setting it aside takes Hello off.
+    #[derive(Default)]
+    struct HelloKeyStore(UnreadableKeyStore);
+
+    impl SecretKeyStore for HelloKeyStore {
+        fn state(&self) -> Result<KeyState, Error> {
+            Ok(if self.0.moved.get() {
+                KeyState::Stored
+            } else {
+                KeyState::Hello { available: true }
+            })
+        }
+        fn load(&self) -> Result<Option<SecretKey>, Error> {
+            Err(Error::HelloCancelled)
+        }
+        fn save(&self, key: &SecretKey) -> Result<(), Error> {
+            self.0.save(key)
+        }
+        fn set_aside_unreadable(&self) -> Result<(), Error> {
+            self.0.set_aside_unreadable()
+        }
+    }
+
+    #[test]
+    fn the_emergency_kit_gets_past_windows_hello_only_with_the_password() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.db");
+        let (_, kit) = create(&path, PASSWORD, &MemoryKeyStore::default(), FAST_KDF).unwrap();
+        let keys = HelloKeyStore::default();
+        // Hello works, so the app opens on the unlock screen, not on recovery.
+        assert!(!needs_secret_key(&keys));
+
+        let session = Session::default();
+        let try_recover =
+            |password: &str| recover(session.begin_open(), &path, password, &kit, &keys, FAST_KDF);
+        assert!(try_recover("wrong horse battery").is_err());
+        assert!(!keys.0.moved.get());
+        try_recover(PASSWORD).unwrap();
+        assert!(keys.0.moved.get());
+    }
+
+    #[test]
+    fn a_key_is_handed_out_for_hello_changes_only_with_the_password() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.db");
+        let keys = MemoryKeyStore::default();
+        let session = Session::default();
+        let (vault, _) = create(&path, PASSWORD, &keys, FAST_KDF).unwrap();
+        let ask = |password: &str| verified_key(&session, &path, password, &keys, FAST_KDF);
+        assert!(ask(PASSWORD).is_err(), "handed out while locked");
+        session.begin_open().finish(vault).unwrap();
+        assert_eq!(
+            ask("wrong horse battery").unwrap_err().field,
+            Some("current")
+        );
+        assert!(ask(PASSWORD).is_ok());
     }
 
     #[test]
