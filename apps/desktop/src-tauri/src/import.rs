@@ -1,20 +1,37 @@
 //! Passwords exported as CSV by a browser. The file is read here, so its passwords never reach the
 //! page.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use sarout_core::{ItemData, Login, UnlockedVault};
 use serde::Serialize;
+
+use crate::session::now_ms;
 
 // Far above any real export (about 100 bytes a row), far below what could exhaust memory.
 const MAX_BYTES: u64 = 10 * 1024 * 1024;
 
 const NOT_AN_EXPORT: &str =
     "This isn’t a password export. It needs url, username and password columns.";
+
+// Everything Chrome, Edge, Brave and Firefox write. Another manager's file may hold notes or
+// one-time codes in other columns, which an import would drop just before offering to delete it.
+const COLUMNS: [&str; 11] = [
+    "name",
+    "url",
+    "username",
+    "password",
+    "note",
+    "httpRealm",
+    "formActionOrigin",
+    "guid",
+    "timeCreated",
+    "timeLastChanged",
+    "timePasswordChanged",
+];
 
 /// A file that was read and waits for the user to confirm. The session drops it on lock.
 pub struct Staged {
@@ -69,19 +86,30 @@ fn parse(text: &str) -> Result<(Vec<Login>, usize), String> {
     else {
         return Err(NOT_AN_EXPORT.into());
     };
-    let name = column("name").or_else(|| column("title"));
-    let note = column("note").or_else(|| column("notes"));
+    let name = column("name");
+    let note = column("note");
     let created = column("timeCreated");
+    let unknown: Vec<usize> = headers
+        .iter()
+        .enumerate()
+        .filter(|(_, h)| !COLUMNS.iter().any(|c| h.trim().eq_ignore_ascii_case(c)))
+        .map(|(at, _)| at)
+        .collect();
 
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+    let now = now_ms();
     let mut logins = Vec::new();
     let mut no_password = 0;
     for (at, record) in reader.records().enumerate() {
         // Line 1 is the header; a note over several lines shifts the later numbers.
         let record = record.map_err(|_| format!("Row {} of the file is damaged.", at + 2))?;
         let cell = |column: Option<usize>| column.and_then(|c| record.get(c)).unwrap_or("");
+        if unknown.iter().any(|&c| !cell(Some(c)).is_empty()) {
+            return Err(
+                "This file has data Sarout would lose. Import works with exports from Chrome, Edge, \
+                 Brave and Firefox."
+                    .into(),
+            );
+        }
         let address = cell(Some(url)).trim();
         // Firefox exports its own sync account, with tokens in the password column.
         if address == "chrome://FirefoxAccounts" {
@@ -102,7 +130,12 @@ fn parse(text: &str) -> Result<(Vec<Login>, usize), String> {
         login.username = cell(Some(username)).to_owned();
         login.password = cell(Some(password)).to_owned();
         login.notes = cell(note).to_owned();
-        login.created_at = cell(created).parse().unwrap_or(now);
+        // A date from the future or before 1970 is damage, and the page can't format a huge one.
+        login.created_at = cell(created)
+            .parse()
+            .ok()
+            .filter(|t| (0..=now).contains(t))
+            .unwrap_or(now);
         logins.push(login);
     }
     Ok((logins, no_password))
@@ -133,18 +166,32 @@ fn keys(login: &Login) -> Vec<Key> {
 /// The logins the vault doesn't have yet, without repeats. The same site and username with another
 /// password counts as new: nothing saved is ever overwritten.
 fn fresh(vault: &UnlockedVault, logins: &[Login]) -> Result<Vec<ItemData>, String> {
-    let mut saved: HashSet<Key> = HashSet::new();
+    // The notes seen for each account.
+    let mut saved: HashMap<Key, HashSet<String>> = HashMap::new();
+    let remember = |saved: &mut HashMap<Key, HashSet<String>>, login: &Login| {
+        for key in keys(login) {
+            saved
+                .entry(key)
+                .or_default()
+                .insert(login.notes.trim().to_owned());
+        }
+    };
     for item in vault.list_items().map_err(|e| e.to_string())?.items {
         if let ItemData::Login(login) = &item.data {
-            saved.extend(keys(login));
+            remember(&mut saved, login);
         }
     }
     Ok(logins
         .iter()
         .filter(|login| {
-            let keys = keys(login);
-            let new = !keys.iter().any(|k| saved.contains(k));
-            saved.extend(keys);
+            // A note nothing saved holds would be lost, so such a row is not a repeat.
+            let note = login.notes.trim();
+            let new = !keys(login).iter().any(|key| {
+                saved
+                    .get(key)
+                    .is_some_and(|notes| note.is_empty() || notes.contains(note))
+            });
+            remember(&mut saved, login);
             new
         })
         .map(|login| ItemData::Login(login.clone()))
@@ -246,13 +293,43 @@ mod tests {
             logins: parse(CHROME).unwrap().0,
             no_password: 0,
         };
-        assert!(session.stage(staged()).is_err());
+        assert!(session.begin_import().is_err());
 
         let opening = session.begin_open();
         opening.finish(new_vault(dir.path())).unwrap();
-        session.stage(staged()).unwrap();
+        let token = session.begin_import().unwrap();
+        session.stage(token, staged()).unwrap();
         session.lock();
         assert!(session.take_staged().is_none());
+
+        // A file picked in a dialog that stayed open across that lock.
+        let opening = session.begin_open();
+        opening
+            .finish(new_vault(&dir.path().join("again")))
+            .unwrap();
+        assert!(session.stage(token, staged()).is_err());
+    }
+
+    #[test]
+    fn refuses_a_file_with_data_it_would_drop() {
+        let text = "url,username,password,totp\nhttps://a.test,me,pw,JBSWY3DP\n";
+        assert!(parse(text).is_err());
+        let empty = "url,username,password,totp\nhttps://a.test,me,pw,\n";
+        assert_eq!(parse(empty).unwrap().0.len(), 1);
+    }
+
+    #[test]
+    fn a_row_with_a_new_note_is_not_a_repeat() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut vault = new_vault(dir.path());
+        let rows = |text| parse(text).unwrap().0;
+        let bare = "url,username,password,note\nhttps://a.test,me,pw,\n";
+        let noted = "url,username,password,note\nhttps://a.test,me,pw,recovery codes\n";
+
+        assert_eq!(commit(&mut vault, &rows(bare)).unwrap(), 1);
+        assert_eq!(commit(&mut vault, &rows(noted)).unwrap(), 1);
+        assert_eq!(commit(&mut vault, &rows(noted)).unwrap(), 0);
+        assert_eq!(commit(&mut vault, &rows(bare)).unwrap(), 0);
     }
 
     #[test]
