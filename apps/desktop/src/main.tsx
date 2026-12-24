@@ -6,11 +6,14 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Spinner } from '@/components/ui/spinner';
 import { EmergencyKit } from './EmergencyKit';
 import { Gate } from './Gate';
+import { blockBrowserKeys } from './keys';
 import { Onboarding } from './Onboarding';
 import { Recover } from './Recover';
 import { Unlock } from './Unlock';
 import { Vault } from './Vault';
 import './index.css';
+
+window.addEventListener('keydown', blockBrowserKeys);
 
 // The theme's dark tokens hang off a .dark class, not the media query, so follow the OS here.
 const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
