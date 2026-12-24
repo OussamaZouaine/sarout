@@ -23,6 +23,9 @@ struct State {
     opening: u32,
     // Holds passwords in the clear, so it goes when the vault does.
     staged: Option<Staged>,
+    // Bumped by a new import, Cancel and every lock, so a file picked or read before then (a dialog
+    // left open across a lock) can't be staged.
+    import: u64,
 }
 
 #[derive(Default)]
@@ -55,6 +58,7 @@ impl Session {
         let mut state = self.state();
         state.epoch += 1;
         state.staged = None;
+        state.import += 1;
         state.vault.take().is_some() || state.opening > 0
     }
 
@@ -68,16 +72,35 @@ impl Session {
         Ok(state.epoch)
     }
 
-    /// Keeps a read import file until it is confirmed. Refused while locked.
-    pub fn stage(&self, staged: Staged) -> Result<(), String> {
+    /// A token for `stage`, taken before the file dialog opens. Refused while locked.
+    pub fn begin_import(&self) -> Result<u64, String> {
         let mut state = self.state();
         state.vault.as_ref().ok_or("the vault is locked")?;
+        state.import += 1;
+        Ok(state.import)
+    }
+
+    /// Keeps a read import file until it is confirmed, unless `token` is out of date.
+    pub fn stage(&self, token: u64, staged: Staged) -> Result<(), String> {
+        let mut state = self.state();
+        if state.import != token {
+            return Err("the import was cancelled".into());
+        }
         state.staged = Some(staged);
         Ok(())
     }
 
-    pub fn take_staged(&self) -> Option<Staged> {
-        self.state().staged.take()
+    /// The staged file and the token that puts it back.
+    pub fn take_staged(&self) -> Option<(u64, Staged)> {
+        let mut state = self.state();
+        let staged = state.staged.take()?;
+        Some((state.import, staged))
+    }
+
+    pub fn cancel_import(&self) {
+        let mut state = self.state();
+        state.staged = None;
+        state.import += 1;
     }
 
     pub fn with<R, E: ToString>(
@@ -237,7 +260,7 @@ pub fn save(
     }
 }
 
-fn now_ms() -> i64 {
+pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
