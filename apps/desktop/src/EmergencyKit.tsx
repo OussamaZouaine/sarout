@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { GateHeader } from './Gate';
+import { SaveKit } from './SaveKit';
 
 export function EmergencyKit({
   kit,
@@ -43,6 +44,7 @@ export function EmergencyKit({
         <IconKey aria-hidden className="shrink-0 text-brass" />
         <p className="font-mono text-sm tracking-wide select-all">{kit}</p>
       </div>
+      <SaveKit />
       {/* Static advice: the Alert's default role="alert" would talk over the focused kit title. */}
       <Alert role="note">
         <IconAlertTriangle />
