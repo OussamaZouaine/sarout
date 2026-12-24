@@ -4,8 +4,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use sarout_core::{
-    Error, Generated, ItemData, KdfParams, KeyState, LockedVault, SecretKey, SecretKeyStore,
-    UnlockedVault, check_master_password, create_account,
+    DpapiKeyStore, Error, Generated, ItemData, KdfParams, KeyState, LockedVault, SecretKey,
+    SecretKeyStore, UnlockedVault, check_master_password, create_account,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -70,6 +70,16 @@ impl Session {
         let state = self.state();
         state.vault.as_ref().ok_or("the vault is locked")?;
         Ok(state.epoch)
+    }
+
+    /// Runs `f` under the session lock, unless a lock came in since `epoch`: a lock takes the
+    /// window away, and the user would never learn what was changed.
+    fn if_unlocked_since<R>(&self, epoch: u64, f: impl FnOnce() -> R) -> Result<R, &'static str> {
+        let state = self.state();
+        if state.epoch != epoch || state.vault.is_none() {
+            return Err("the vault was locked, so nothing was changed");
+        }
+        Ok(f())
     }
 
     /// A token for `stage`, taken before the file dialog opens. Refused while locked.
@@ -290,6 +300,10 @@ pub fn create(
         std::fs::create_dir_all(dir)?;
     }
     std::fs::write(&marker, b"")?;
+    // A key whose Hello is gone opens nothing and would block the new vault.
+    if matches!(key_store.state(), Ok(KeyState::Hello { available: false })) {
+        key_store.set_aside_unreadable()?;
+    }
     match create_account(path, password, key_store, kdf) {
         Ok((vault, secret_key)) => Ok((vault, secret_key.to_kit_string())),
         Err(e) => {
@@ -374,8 +388,8 @@ pub fn change_password(
 pub fn restore(backup: &Path, path: &Path, key_store: &dyn SecretKeyStore) -> Result<(), String> {
     let stored = match key_store.load() {
         Ok(key) => key,
-        // Recovery asks for the key and moves the unreadable file away.
-        Err(Error::UnreadableSecretKey) => None,
+        // Recovery asks for the key and moves the file away.
+        Err(Error::UnreadableSecretKey | Error::HelloUnavailable) => None,
         Err(e) => return Err(e.to_string()),
     };
     match LockedVault::restore(backup, path, stored.as_ref()) {
@@ -388,6 +402,23 @@ pub fn restore(backup: &Path, path: &Path, key_store: &dyn SecretKeyStore) -> Re
         ),
         Err(e) => Err(e.to_string()),
     }
+}
+
+pub fn set_hello(
+    session: &Session,
+    path: &Path,
+    password: &str,
+    on: bool,
+    key_store: &DpapiKeyStore,
+    kdf: KdfParams,
+) -> Result<(), ChangeError> {
+    let epoch = session.unlocked_epoch()?;
+    let secret_key = verified_key(session, path, password, key_store, kdf)?;
+    // Prompts, so it runs outside the session lock.
+    if let Some(change) = key_store.prepare_hello(&secret_key, on)? {
+        session.if_unlocked_since(epoch, || change.commit())??;
+    }
+    Ok(())
 }
 
 /// The Secret Key, once `password` has been shown to open the vault with it. For changes to how the
@@ -760,6 +791,62 @@ mod tests {
         assert!(!keys.0.moved.get());
         try_recover(PASSWORD).unwrap();
         assert!(keys.0.moved.get());
+    }
+
+    /// A key whose Windows Hello credential is gone.
+    #[derive(Default)]
+    struct GoneHelloKeyStore(UnreadableKeyStore);
+
+    impl SecretKeyStore for GoneHelloKeyStore {
+        fn state(&self) -> Result<KeyState, Error> {
+            Ok(if self.0.moved.get() {
+                KeyState::Missing
+            } else {
+                KeyState::Hello { available: false }
+            })
+        }
+        fn load(&self) -> Result<Option<SecretKey>, Error> {
+            if self.0.moved.get() {
+                self.0.keys.load()
+            } else {
+                Err(Error::HelloUnavailable)
+            }
+        }
+        fn save(&self, key: &SecretKey) -> Result<(), Error> {
+            self.0.save(key)
+        }
+        fn set_aside_unreadable(&self) -> Result<(), Error> {
+            self.0.set_aside_unreadable()
+        }
+    }
+
+    #[test]
+    fn a_lost_hello_key_blocks_neither_restoring_nor_creating_a_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        let (vault, backup) = (dir.path().join("vault.db"), dir.path().join("backup.db"));
+        create(&vault, PASSWORD, &MemoryKeyStore::default(), FAST_KDF).unwrap();
+        LockedVault::open(&vault)
+            .unwrap()
+            .backup_to(&backup)
+            .unwrap();
+
+        let keys = GoneHelloKeyStore::default();
+        restore(&backup, &dir.path().join("restored.db"), &keys).unwrap();
+        create(&dir.path().join("new.db"), PASSWORD, &keys, FAST_KDF).unwrap();
+        assert!(keys.0.moved.get());
+    }
+
+    #[test]
+    fn a_change_is_dropped_when_a_lock_came_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.db");
+        let session = Session::default();
+        let (vault, _) = create(&path, PASSWORD, &MemoryKeyStore::default(), FAST_KDF).unwrap();
+        session.begin_open().finish(vault).unwrap();
+        let epoch = session.unlocked_epoch().unwrap();
+        assert!(session.if_unlocked_since(epoch, || ()).is_ok());
+        session.lock();
+        assert!(session.if_unlocked_since(epoch, || ()).is_err());
     }
 
     #[test]

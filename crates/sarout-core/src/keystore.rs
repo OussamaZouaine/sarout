@@ -63,7 +63,7 @@ impl MemoryKeyStore {
 }
 
 #[cfg(windows)]
-pub use dpapi::DpapiKeyStore;
+pub use dpapi::{DpapiKeyStore, HelloChange};
 
 #[cfg(windows)]
 mod dpapi {
@@ -130,27 +130,30 @@ mod dpapi {
             hello::is_supported()
         }
 
-        /// Puts the stored key behind Windows Hello, or takes it back out. `key` is what `load`
-        /// returned, so the caller has proven the master password with it and Hello isn't asked twice.
-        pub fn set_hello(&self, key: &SecretKey, on: bool) -> Result<()> {
+        /// Gets ready to put the stored key behind Windows Hello, or take it back out: this is the
+        /// part that prompts. `None` if it is already that way. `key` is what `load` returned, so
+        /// the caller has proven the master password with it and Hello isn't asked twice.
+        pub fn prepare_hello(&self, key: &SecretKey, on: bool) -> Result<Option<HelloChange>> {
             let content = self.content()?.ok_or(Error::MissingSecretKey)?;
             let old = hello::is_locked(&content)
                 .then(|| hello::credential_name(&content))
                 .transpose()?;
             if on == old.is_some() {
-                return Ok(());
+                return Ok(None);
             }
+            let mut change = HelloChange {
+                store: self.clone(),
+                content: Zeroizing::new(Vec::new()),
+                created: None,
+                remove: old,
+            };
             if on {
-                let locked = hello::lock(self.signer.as_ref(), key)?;
-                self.write(&locked, true)
+                change.content = Zeroizing::new(hello::lock(self.signer.as_ref(), key)?);
+                change.created = Some(hello::credential_name(&change.content)?);
             } else {
-                self.write(key.expose(), true)?;
-                // Best effort: a leftover credential opens nothing.
-                if let Some(name) = old {
-                    let _ = self.signer.delete(&name);
-                }
-                Ok(())
+                change.content = Zeroizing::new(key.expose().to_vec());
             }
+            Ok(Some(change))
         }
 
         /// The file without its DPAPI layer.
@@ -244,6 +247,36 @@ mod dpapi {
                 return Err(already_stored());
             }
             self.write(key.expose(), false)
+        }
+    }
+
+    /// A prepared change to how the key is stored. Dropped without `commit`, or if the write
+    /// fails, it deletes the credential it created.
+    pub struct HelloChange {
+        store: DpapiKeyStore,
+        content: Zeroizing<Vec<u8>>,
+        created: Option<String>,
+        remove: Option<String>,
+    }
+
+    impl HelloChange {
+        /// Writes the file. Never prompts.
+        pub fn commit(mut self) -> Result<()> {
+            self.store.write(&self.content, true)?;
+            self.created = None;
+            // Best effort: a leftover credential opens nothing.
+            if let Some(name) = &self.remove {
+                let _ = self.store.signer.delete(name);
+            }
+            Ok(())
+        }
+    }
+
+    impl Drop for HelloChange {
+        fn drop(&mut self) {
+            if let Some(name) = &self.created {
+                let _ = self.store.signer.delete(name);
+            }
         }
     }
 
@@ -410,6 +443,14 @@ mod tests {
     }
 
     #[cfg(windows)]
+    fn set_hello(store: &DpapiKeyStore, key: &SecretKey, on: bool) -> Result<()> {
+        match store.prepare_hello(key, on)? {
+            Some(change) => change.commit(),
+            None => Ok(()),
+        }
+    }
+
+    #[cfg(windows)]
     #[test]
     fn hello_locks_the_stored_key_and_can_be_taken_off() {
         use std::sync::Arc;
@@ -423,7 +464,7 @@ mod tests {
 
         hello.cancel.store(true, Ordering::SeqCst);
         assert!(matches!(
-            store.set_hello(&key, true),
+            set_hello(&store, &key, true),
             Err(Error::HelloCancelled)
         ));
         assert_eq!(store.state().unwrap(), KeyState::Stored);
@@ -433,7 +474,14 @@ mod tests {
         );
 
         hello.cancel.store(false, Ordering::SeqCst);
-        store.set_hello(&key, true).unwrap();
+        drop(store.prepare_hello(&key, true).unwrap());
+        assert_eq!(store.state().unwrap(), KeyState::Stored);
+        assert!(
+            hello.keys.lock().unwrap().is_empty(),
+            "credential left over"
+        );
+
+        set_hello(&store, &key, true).unwrap();
         assert_eq!(store.state().unwrap(), KeyState::Hello { available: true });
         assert_eq!(store.load().unwrap().unwrap().expose(), key.expose());
 
@@ -441,12 +489,12 @@ mod tests {
         assert!(matches!(store.load(), Err(Error::HelloCancelled)));
 
         hello.cancel.store(false, Ordering::SeqCst);
-        store.set_hello(&key, false).unwrap();
+        set_hello(&store, &key, false).unwrap();
         assert_eq!(store.state().unwrap(), KeyState::Stored);
         assert!(hello.keys.lock().unwrap().is_empty());
 
         // The Hello key disappears: only setting the file aside gets a new key in.
-        store.set_hello(&key, true).unwrap();
+        set_hello(&store, &key, true).unwrap();
         hello.keys.lock().unwrap().clear();
         assert_eq!(store.state().unwrap(), KeyState::Hello { available: false });
         assert!(matches!(store.load(), Err(Error::HelloUnavailable)));
