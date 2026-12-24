@@ -19,6 +19,15 @@ mod native {
             .save_file()
     }
 
+    pub fn save_kit(window: &WebviewWindow, name: &str) -> Option<PathBuf> {
+        rfd::FileDialog::new()
+            .set_parent(window)
+            .add_filter("PDF", &["pdf"])
+            .set_title("Save your emergency kit")
+            .set_file_name(name)
+            .save_file()
+    }
+
     pub fn open_export(window: &WebviewWindow) -> Option<PathBuf> {
         rfd::FileDialog::new()
             .set_parent(window)
@@ -43,6 +52,9 @@ mod native {
     pub fn save_backup(_: &WebviewWindow, _: &str) -> Option<PathBuf> {
         None
     }
+    pub fn save_kit(_: &WebviewWindow, _: &str) -> Option<PathBuf> {
+        None
+    }
     pub fn open_export(_: &WebviewWindow) -> Option<PathBuf> {
         None
     }
@@ -51,4 +63,4 @@ mod native {
     }
 }
 
-pub use native::{open_backup, open_export, save_backup};
+pub use native::{open_backup, open_export, save_backup, save_kit};

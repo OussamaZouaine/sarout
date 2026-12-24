@@ -6,6 +6,7 @@ mod dialog;
 mod import;
 #[cfg(windows)]
 mod ipc;
+mod kit_pdf;
 mod session;
 mod tray;
 mod window;
@@ -227,6 +228,41 @@ async fn restore_backup(window: WebviewWindow) -> Result<bool, String> {
     .map_err(|e| format!("restoring the backup failed: {e}"))?
 }
 
+// Returns the path written, or null if the user cancelled. `current` is the master password, left
+// out only by the kit screen.
+#[tauri::command]
+async fn save_kit_pdf(
+    app: AppHandle,
+    window: WebviewWindow,
+    date: String,
+    current: Option<Zeroizing<String>>,
+) -> Result<Option<String>, session::ChangeError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = app.state::<Session>();
+        let path = default_vault_path().ok_or("APPDATA is not set")?;
+        let key_store = DpapiKeyStore::default_location()?;
+        let key = match &current {
+            Some(password) => {
+                session::verified_key(&session, &path, password, &key_store, KdfParams::DEFAULT)?
+            }
+            None => session::pending_kit_key(&session, &path, &key_store)?,
+        };
+        let Some(dest) = dialog::save_kit(&window, &format!("sarout-emergency-kit-{date}.pdf"))
+        else {
+            return Ok(None);
+        };
+        // The dialog outlives a lock. Unlike a backup, this file is readable, so it isn't written
+        // for a user who may have left.
+        if !session.is_unlocked() {
+            return Err("the vault was locked, so the emergency kit was not saved".into());
+        }
+        std::fs::write(&dest, &*kit_pdf::render(&key.to_kit_string(), &date))?;
+        Ok(Some(dest.display().to_string()))
+    })
+    .await
+    .map_err(|e| format!("saving the emergency kit failed: {e}"))?
+}
+
 // The path stays on this side: the page can't name a file to read or delete.
 #[tauri::command]
 async fn choose_import(
@@ -433,6 +469,7 @@ fn main() {
             recover,
             change_password,
             save_backup,
+            save_kit_pdf,
             restore_backup,
             choose_import,
             run_import,

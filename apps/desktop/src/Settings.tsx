@@ -8,6 +8,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { Import } from './Import';
+import { SaveKit } from './SaveKit';
 import { Kbd } from './Shortcuts';
 
 export function Settings({
@@ -41,6 +42,7 @@ export function Settings({
         </Button>
       </header>
       <WindowsHello busy={busy} setBusy={onBusy} />
+      <Kit busy={busy} />
       <Import onImported={onImported} />
       <MasterPassword busy={busy} setBusy={onBusy} />
       <Backup />
@@ -143,6 +145,40 @@ function WindowsHello({ busy, setBusy }: { busy: boolean; setBusy: (busy: boolea
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       )}
+    </section>
+  );
+}
+
+function Kit({ busy }: { busy: boolean }) {
+  const [password, setPassword] = useState('');
+
+  return (
+    <section aria-labelledby="kit-title" className="flex flex-col gap-4 border-t pt-8">
+      <div>
+        <h3 id="kit-title" className="font-heading text-base font-semibold">
+          Emergency kit
+        </h3>
+        <p className="text-sm text-muted-foreground">
+          Your Secret Key and how to get back in, as a page to print.
+        </p>
+      </div>
+      <form aria-labelledby="kit-title" onSubmit={(event) => event.preventDefault()} className="max-w-sm">
+        <FieldGroup>
+          <Field>
+            <FieldLabel htmlFor="kit-password">Current master password</FieldLabel>
+            <Input
+              id="kit-password"
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onValueChange={setPassword}
+              disabled={busy}
+              required
+            />
+          </Field>
+          <SaveKit password={password} disabled={busy} onSaved={() => setPassword('')} />
+        </FieldGroup>
+      </form>
     </section>
   );
 }

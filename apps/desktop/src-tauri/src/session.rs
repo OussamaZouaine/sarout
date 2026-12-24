@@ -444,6 +444,20 @@ pub fn verified_key(
     Ok(secret_key)
 }
 
+/// The Secret Key for the kit screen, which already shows it: only while that kit is unconfirmed.
+/// Afterwards `verified_key` is the way to it.
+pub fn pending_kit_key(
+    session: &Session,
+    path: &Path,
+    key_store: &dyn SecretKeyStore,
+) -> Result<SecretKey, ChangeError> {
+    session.unlocked_epoch()?;
+    if !kit_pending_marker(path).exists() {
+        return Err("enter your master password to save the kit again".into());
+    }
+    Ok(key_store.load()?.ok_or(Error::MissingSecretKey)?)
+}
+
 /// True when only the emergency kit can open the vault. Never prompts.
 pub fn needs_secret_key(key_store: &dyn SecretKeyStore) -> bool {
     matches!(
@@ -847,6 +861,20 @@ mod tests {
         assert!(session.if_unlocked_since(epoch, || ()).is_ok());
         session.lock();
         assert!(session.if_unlocked_since(epoch, || ()).is_err());
+    }
+
+    #[test]
+    fn the_kit_needs_no_password_only_until_it_is_confirmed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.db");
+        let keys = MemoryKeyStore::default();
+        let session = Session::default();
+        let (vault, _) = create(&path, PASSWORD, &keys, FAST_KDF).unwrap();
+        assert!(pending_kit_key(&session, &path, &keys).is_err(), "locked");
+        session.begin_open().finish(vault).unwrap();
+        assert!(pending_kit_key(&session, &path, &keys).is_ok());
+        confirm_kit_saved(&path).unwrap();
+        assert!(pending_kit_key(&session, &path, &keys).is_err());
     }
 
     #[test]
