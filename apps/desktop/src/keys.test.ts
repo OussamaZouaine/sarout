@@ -6,7 +6,9 @@ const press = (key: string, code: string, mods: Partial<Stroke> = {}) =>
 
 const ctrl = { ctrlKey: true };
 
-test('letters follow the physical key on any layout', () => {
+test('letters follow the layout, or the physical key without Latin letters', () => {
+  expect(press('z', 'Slash', ctrl)).toBe('Ctrl+Z');
+  expect(press('-', 'Slash', ctrl)).toBe('Ctrl+-');
   expect(press('م', 'KeyL', ctrl)).toBe('Ctrl+L');
   expect(press('C', 'KeyC', { ctrlKey: true, shiftKey: true })).toBe('Ctrl+Shift+C');
 });
