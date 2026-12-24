@@ -241,22 +241,24 @@ async fn save_kit_pdf(
         let session = app.state::<Session>();
         let path = default_vault_path().ok_or("APPDATA is not set")?;
         let key_store = DpapiKeyStore::default_location()?;
-        let key = match &current {
-            Some(password) => {
-                session::verified_key(&session, &path, password, &key_store, KdfParams::DEFAULT)?
-            }
-            None => session::pending_kit_key(&session, &path, &key_store)?,
-        };
+        session::hold_kit_key(
+            &session,
+            &path,
+            current.as_ref().map(|password| password.as_str()),
+            &key_store,
+            KdfParams::DEFAULT,
+        )?;
         let Some(dest) = dialog::save_kit(&window, &format!("sarout-emergency-kit-{date}.pdf"))
         else {
+            drop(session.take_key());
             return Ok(None);
         };
-        // The dialog outlives a lock. Unlike a backup, this file is readable, so it isn't written
-        // for a user who may have left.
-        if !session.is_unlocked() {
-            return Err("the vault was locked, so the emergency kit was not saved".into());
-        }
-        std::fs::write(&dest, &*kit_pdf::render(&key.to_kit_string(), &date))?;
+        // The dialog outlives a lock, which drops the held key: unlike a backup, this file is
+        // readable, so it isn't written for a user who may have left.
+        let key = session
+            .take_key()
+            .ok_or("the vault was locked, so the emergency kit was not saved")?;
+        session::write_kit(&dest, &kit_pdf::render(&key.to_kit_string(), &date))?;
         Ok(Some(dest.display().to_string()))
     })
     .await

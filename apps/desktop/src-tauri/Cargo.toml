@@ -16,6 +16,7 @@ sarout-core = { path = "../../../crates/sarout-core" }
 sarout-host = { path = "../../../crates/sarout-host" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+tempfile = "3.27.0"
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2.5.5"
 tokio = { version = "1.54.2", features = ["io-util", "net", "time"] }
@@ -35,6 +36,3 @@ windows = { version = "0.101.0", features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }
-
-[dev-dependencies]
-tempfile = "3.27.0"

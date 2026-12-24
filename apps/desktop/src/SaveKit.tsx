@@ -9,10 +9,12 @@ export function SaveKit({
   password,
   disabled,
   onSaved,
+  onBusy,
 }: {
   password?: string;
   disabled?: boolean;
   onSaved?: () => void;
+  onBusy?: (busy: boolean) => void;
 }) {
   const [savedTo, setSavedTo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -22,18 +24,21 @@ export function SaveKit({
     event.preventDefault();
     setSavedTo(null);
     setError(null);
+    onBusy?.(true);
     const now = new Date();
     const date = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
       .map((n) => String(n).padStart(2, '0'))
       .join('-');
-    return invoke<string | null>('save_kit_pdf', { date, current: password ?? null }).then(
-      (path) => {
-        setSavedTo(path);
-        if (path) onSaved?.();
-      },
-      // Mirrors `session::ChangeError`; Tauri itself rejects with a plain string.
-      (e: unknown) => setError(typeof e === 'string' ? e : (e as { message: string }).message),
-    );
+    return invoke<string | null>('save_kit_pdf', { date, current: password ?? null })
+      .then(
+        (path) => {
+          setSavedTo(path);
+          if (path) onSaved?.();
+        },
+        // Mirrors `session::ChangeError`; Tauri itself rejects with a plain string.
+        (e: unknown) => setError(typeof e === 'string' ? e : (e as { message: string }).message),
+      )
+      .finally(() => onBusy?.(false));
   }
 
   return (

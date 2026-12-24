@@ -1,4 +1,4 @@
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -23,6 +23,8 @@ struct State {
     opening: u32,
     // Holds passwords in the clear, so it goes when the vault does.
     staged: Option<Staged>,
+    // The Secret Key waiting for the emergency kit's save dialog. Goes with the vault too.
+    held_key: Option<SecretKey>,
     // Bumped by a new import, Cancel and every lock, so a file picked or read before then (a dialog
     // left open across a lock) can't be staged.
     import: u64,
@@ -58,6 +60,7 @@ impl Session {
         let mut state = self.state();
         state.epoch += 1;
         state.staged = None;
+        state.held_key = None;
         state.import += 1;
         state.vault.take().is_some() || state.opening > 0
     }
@@ -80,6 +83,21 @@ impl Session {
             return Err("the vault was locked, so nothing was changed");
         }
         Ok(f())
+    }
+
+    /// Keeps `key` until `take_key`, unless a lock came in since `epoch`.
+    fn hold_key(&self, epoch: u64, key: SecretKey) -> Result<(), &'static str> {
+        let mut state = self.state();
+        if state.epoch != epoch || state.vault.is_none() {
+            return Err("the vault was locked");
+        }
+        state.held_key = Some(key);
+        Ok(())
+    }
+
+    /// `None` once a lock has dropped it.
+    pub fn take_key(&self) -> Option<SecretKey> {
+        self.state().held_key.take()
     }
 
     /// A token for `stage`, taken before the file dialog opens. Refused while locked.
@@ -442,6 +460,37 @@ pub fn verified_key(
             e => e.into(),
         })?;
     Ok(secret_key)
+}
+
+/// Holds the Secret Key in the session while the save dialog is open, so a lock wipes it.
+/// Without `password` only the kit screen's unconfirmed kit can be saved.
+pub fn hold_kit_key(
+    session: &Session,
+    path: &Path,
+    password: Option<&str>,
+    key_store: &dyn SecretKeyStore,
+    kdf: KdfParams,
+) -> Result<(), ChangeError> {
+    let epoch = session.unlocked_epoch()?;
+    let key = match password {
+        Some(password) => verified_key(session, path, password, key_store, kdf)?,
+        None => pending_kit_key(session, path, key_store)?,
+    };
+    Ok(session.hold_key(epoch, key)?)
+}
+
+/// Writes beside `dest` and moves into place, so a full or unplugged drive leaves a kit that was
+/// already there untouched.
+pub fn write_kit(dest: &Path, content: &[u8]) -> io::Result<()> {
+    let dir = dest
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut file = tempfile::NamedTempFile::new_in(dir)?;
+    file.write_all(content)?;
+    file.as_file().sync_all()?;
+    file.persist(dest)?;
+    Ok(())
 }
 
 /// The Secret Key for the kit screen, which already shows it: only while that kit is unconfirmed.
@@ -861,6 +910,27 @@ mod tests {
         assert!(session.if_unlocked_since(epoch, || ()).is_ok());
         session.lock();
         assert!(session.if_unlocked_since(epoch, || ()).is_err());
+    }
+
+    #[test]
+    fn a_lock_drops_the_key_held_for_the_save_dialog() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vault.db");
+        let keys = MemoryKeyStore::default();
+        let session = Session::default();
+        let (vault, _) = create(&path, PASSWORD, &keys, FAST_KDF).unwrap();
+        session.begin_open().finish(vault).unwrap();
+        let hold = || hold_kit_key(&session, &path, Some(PASSWORD), &keys, FAST_KDF);
+        hold().unwrap();
+        assert!(session.take_key().is_some());
+        hold().unwrap();
+        session.lock();
+        assert!(session.take_key().is_none());
+
+        let dest = dir.path().join("kit.pdf");
+        write_kit(&dest, b"first").unwrap();
+        write_kit(&dest, b"second").unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), b"second");
     }
 
     #[test]
