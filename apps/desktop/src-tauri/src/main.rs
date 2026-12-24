@@ -186,15 +186,13 @@ async fn choose_import(
 ) -> Result<Option<import::Preview>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let session = app.state::<Session>();
-        if !session.is_unlocked() {
-            return Err("the vault is locked".into());
-        }
+        let token = session.begin_import()?;
         let Some(path) = dialog::open_export(&window) else {
             return Ok(None);
         };
         let staged = import::read(&path)?;
         let preview = session.with(|v| import::preview(v, &staged))?;
-        session.stage(staged)?;
+        session.stage(token, staged)?;
         Ok(Some(preview))
     })
     .await
@@ -205,11 +203,11 @@ async fn choose_import(
 async fn run_import(app: AppHandle) -> Result<usize, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let session = app.state::<Session>();
-        let mut staged = session.take_staged().ok_or("choose the file again")?;
+        let (token, mut staged) = session.take_staged().ok_or("choose the file again")?;
         let logins = std::mem::take(&mut staged.logins);
         let added = session.with(|v| import::commit(v, &logins))?;
-        // Kept without its logins, for `delete_import_file`.
-        session.stage(staged)?;
+        // Kept without its logins, for `delete_import_file`. The import is done either way.
+        let _ = session.stage(token, staged);
         Ok(added)
     })
     .await
@@ -218,13 +216,18 @@ async fn run_import(app: AppHandle) -> Result<usize, String> {
 
 #[tauri::command]
 fn delete_import_file(session: State<'_, Session>) -> Result<(), String> {
-    let staged = session.take_staged().ok_or("there is no imported file")?;
-    std::fs::remove_file(&staged.path).map_err(|e| format!("the file couldn’t be deleted: {e}"))
+    let (token, staged) = session.take_staged().ok_or("there is no imported file")?;
+    if let Err(e) = std::fs::remove_file(&staged.path) {
+        // Open in another program, say. Kept so the button can try again.
+        let _ = session.stage(token, staged);
+        return Err(format!("the file couldn’t be deleted: {e}"));
+    }
+    Ok(())
 }
 
 #[tauri::command]
 fn cancel_import(session: State<'_, Session>) {
-    session.take_staged();
+    session.cancel_import();
 }
 
 #[tauri::command]
