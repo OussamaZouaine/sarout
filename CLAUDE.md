@@ -45,10 +45,11 @@ pnpm install && pnpm lint && pnpm test
 - `ItemData`/`Login` zeroize on drop, so struct-update syntax and moving fields out of them don't compile; mutate a `Default` instead.
 - `gh` is installed at `C:\Program Files\GitHub CLI\gh.exe`; older shells may not have it on PATH. In Windows PowerShell 5.1, pass PR bodies with `--body-file`: a `--body` containing double quotes gets split into extra arguments.
 
-## State (2026-12-23)
+## State (2026-12-24)
 
+- v0.3.0 is tagged (PRs #37–#42 merged). Unreleased, local branches: `feat/desktop-shortcuts`, then `feat/browser-import` stacked on it (CSV import: `docs/notes/desktop-import.md`).
 - v0.2.0 is published. Phase 3 (autofill, PRs #33–#35 and slice 4) is merged: named-pipe server (`src-tauri/src/ipc.rs`), `crates/sarout-host`, `installer/` (manifests, NSIS hooks, `register-dev.ps1`), popup and fill; spec in `docs/PROTOCOL.md`, rules in `docs/FILL.md`. Extension IDs are in `apps/extension/identity.ts`; the Chrome private key is the user's, in `~/.sarout/chrome-extension-key.pem`, never in the repo. Open: Chrome Web Store registration (user, later).
-- Phase 4 and release 0.3.0: five stacked PRs, #37 (field detection) → #38 (generate and save, `generated` items) → #40 (save prompt) → #41 (inline menu) → release. After they merge, tag `v0.3.0`: `docs/notes/release.md`. Decided: the content script runs on every https page, a save is confirmed in the browser, generator history is the last 50 `generated` items (v0.2.0 shows them as unreadable). Known limit: a password-only change on a site with several accounts offers a new login. Extension files and QA: `docs/notes/extension.md`.
+- Phase 4 (release steps: `docs/notes/release.md`). Decided: the content script runs on every https page, a save is confirmed in the browser, generator history is the last 50 `generated` items (v0.2.0 shows them as unreadable). Known limit: a password-only change on a site with several accounts offers a new login. Extension files and QA: `docs/notes/extension.md`.
 
 - Phase 0 and Phase 1 slice 1 (`docs/CRYPTO.md`) are merged. `main` is protected (PRs only, CI `rust` + `extension` required, linear history, applies to admins too). Secret scanning + push protection, Dependabot alerts + security updates and private vulnerability reporting are on.
 - Phase 1 slice 2 (crypto + vault core in `crates/sarout-core`) is merged (PR #2). Public API: `LockedVault`/`UnlockedVault`, `SecretKey`, `SecretKeyStore` (`MemoryKeyStore`, `DpapiKeyStore`), `ItemData`. Argon2 defaults are t = 8 (~0.5 s).
