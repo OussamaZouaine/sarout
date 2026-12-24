@@ -1,5 +1,6 @@
 import {
   IconAlertTriangle,
+  IconDownload,
   IconKey,
   IconLayoutGrid,
   IconLock,
@@ -363,7 +364,12 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
   let detail: ReactNode;
   if (mode.kind === 'settings') {
     detail = (
-      <Settings onClose={closeSettings} busy={changingPassword} onBusy={setChangingPassword} />
+      <Settings
+        onClose={closeSettings}
+        onImported={() => setReloads((n) => n + 1)}
+        busy={changingPassword}
+        onBusy={setChangingPassword}
+      />
     );
   } else if (mode.kind !== 'view') {
     detail = (
@@ -382,7 +388,7 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
   } else if (!items.some((i) => inFilter(i, 'all')) && filter !== 'generated' && !selected) {
     detail = (
       <Placeholder title="Your vault is empty" text="Add a login or a secure note to get started.">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap justify-center gap-2">
           <Button onClick={() => setMode({ kind: 'new', type: 'login' })}>
             <IconPlus data-icon="inline-start" aria-hidden />
             New login
@@ -390,6 +396,10 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
           <Button variant="outline" onClick={() => setMode({ kind: 'new', type: 'note' })}>
             <IconNote data-icon="inline-start" aria-hidden />
             New note
+          </Button>
+          <Button variant="outline" onClick={toggleSettings}>
+            <IconDownload data-icon="inline-start" aria-hidden />
+            Import from browser
           </Button>
         </div>
       </Placeholder>

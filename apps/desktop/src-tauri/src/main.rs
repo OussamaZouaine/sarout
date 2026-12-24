@@ -3,6 +3,7 @@
 mod autolock;
 mod clipboard;
 mod dialog;
+mod import;
 #[cfg(windows)]
 mod ipc;
 mod session;
@@ -177,6 +178,55 @@ async fn restore_backup(window: WebviewWindow) -> Result<bool, String> {
     .map_err(|e| format!("restoring the backup failed: {e}"))?
 }
 
+// The path stays on this side: the page can't name a file to read or delete.
+#[tauri::command]
+async fn choose_import(
+    app: AppHandle,
+    window: WebviewWindow,
+) -> Result<Option<import::Preview>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = app.state::<Session>();
+        if !session.is_unlocked() {
+            return Err("the vault is locked".into());
+        }
+        let Some(path) = dialog::open_export(&window) else {
+            return Ok(None);
+        };
+        let staged = import::read(&path)?;
+        let preview = session.with(|v| import::preview(v, &staged))?;
+        session.stage(staged)?;
+        Ok(Some(preview))
+    })
+    .await
+    .map_err(|e| format!("reading the file failed: {e}"))?
+}
+
+#[tauri::command]
+async fn run_import(app: AppHandle) -> Result<usize, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let session = app.state::<Session>();
+        let mut staged = session.take_staged().ok_or("choose the file again")?;
+        let logins = std::mem::take(&mut staged.logins);
+        let added = session.with(|v| import::commit(v, &logins))?;
+        // Kept without its logins, for `delete_import_file`.
+        session.stage(staged)?;
+        Ok(added)
+    })
+    .await
+    .map_err(|e| format!("importing failed: {e}"))?
+}
+
+#[tauri::command]
+fn delete_import_file(session: State<'_, Session>) -> Result<(), String> {
+    let staged = session.take_staged().ok_or("there is no imported file")?;
+    std::fs::remove_file(&staged.path).map_err(|e| format!("the file couldn’t be deleted: {e}"))
+}
+
+#[tauri::command]
+fn cancel_import(session: State<'_, Session>) {
+    session.take_staged();
+}
+
 #[tauri::command]
 async fn lock(app: AppHandle) -> Result<(), String> {
     // spawn_blocking: it waits for a copy in progress, and clearing may retry a busy clipboard.
@@ -330,6 +380,10 @@ fn main() {
             change_password,
             save_backup,
             restore_backup,
+            choose_import,
+            run_import,
+            delete_import_file,
+            cancel_import,
             lock,
             lock_reason,
             confirm_kit_saved,

@@ -11,6 +11,7 @@ publish.workspace = true
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+csv = "1.4.0"
 sarout-core = { path = "../../../crates/sarout-core" }
 sarout-host = { path = "../../../crates/sarout-host" }
 serde = { version = "1.0.230", features = ["derive"] }

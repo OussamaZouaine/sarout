@@ -6,14 +6,17 @@ import { Button } from '@/components/ui/button';
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
+import { Import } from './Import';
 import { Kbd } from './Shortcuts';
 
 export function Settings({
   onClose,
+  onImported,
   busy,
   onBusy,
 }: {
   onClose: () => void;
+  onImported: () => void;
   // While the password is changing, leaving would hide whether it worked.
   busy: boolean;
   onBusy: (busy: boolean) => void;
@@ -36,6 +39,7 @@ export function Settings({
           Close <Kbd>Esc</Kbd>
         </Button>
       </header>
+      <Import onImported={onImported} />
       <MasterPassword busy={busy} setBusy={onBusy} />
       <Backup />
     </article>
@@ -152,7 +156,7 @@ function MasterPassword({ busy, setBusy }: { busy: boolean; setBusy: (busy: bool
   };
 
   return (
-    <section aria-labelledby="master-title" className="flex flex-col gap-4">
+    <section aria-labelledby="master-title" className="flex flex-col gap-4 border-t pt-8">
       <div>
         <h3 id="master-title" className="font-heading text-base font-semibold">
           Master password
