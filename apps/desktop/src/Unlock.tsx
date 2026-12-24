@@ -99,8 +99,8 @@ export function Unlock({
             {busy && <Spinner data-icon="inline-start" aria-hidden />}
             {busy ? 'Unlocking…' : 'Unlock'}
           </Button>
-          {hello && error?.includes('Windows Hello') && (
-            <Button type="button" variant="link" onClick={onUseKit}>
+          {hello && (
+            <Button type="button" variant="link" onClick={onUseKit} disabled={busy}>
               Use your emergency kit instead
             </Button>
           )}
