@@ -287,7 +287,7 @@ Every request carries an `id`; responses echo it. If the vault is locked, the re
 ### Phase 5 — Later (do not start yet)
 
 - Windows Hello quick unlock: a Hello-gated copy of the vault key in Credential Manager; master password required after reboot.
-- TOTP codes, CSV import (Chrome/Firefox/Bitwarden), encrypted export.
+- TOTP codes, CSV import from Bitwarden (browser exports are done: `docs/notes/desktop-import.md`), encrypted export.
 - Sync and phone:
   - sync engine merges by `revision`, last-writer-wins, and keeps the losing version in history
   - device pairing over a QR code with hybrid X25519 + ML-KEM-768
