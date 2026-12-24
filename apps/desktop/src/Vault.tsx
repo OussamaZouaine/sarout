@@ -25,9 +25,11 @@ import { Spinner } from '@/components/ui/spinner';
 import { ItemDetail, when } from './ItemDetail';
 import { ItemForm } from './ItemForm';
 import type { ItemSummary } from './items';
+import { chord, dialogOpen } from './keys';
 import { Logo } from './Logo';
 import { Monogram } from './Monogram';
 import { Settings } from './Settings';
+import { Kbd, Shortcuts } from './Shortcuts';
 import { UnreadableItem } from './UnreadableItem';
 
 type Filter = 'all' | 'login' | 'note' | 'generated';
@@ -43,6 +45,9 @@ const FILTERS: { value: Filter; label: string; icon: typeof IconKey }[] = [
   { value: 'note', label: 'Notes', icon: IconNote },
   { value: 'generated', label: 'Generated', icon: IconWand },
 ];
+
+const isField = (target: EventTarget | null) =>
+  target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement;
 
 // "All" is the items the user made; the generator's history has its own list.
 const inFilter = (item: ItemSummary, filter: Filter) =>
@@ -63,6 +68,10 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
   const [announce, setAnnounce] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
+  const [help, setHelp] = useState(false);
+  // The item a first press of Delete asked about.
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const details = useRef<HTMLElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const detailTitle = useRef<HTMLHeadingElement>(null);
@@ -93,13 +102,17 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
   }, []);
 
   const q = query.trim().toLowerCase();
-  const shown = (items ?? []).filter(
-    (i) =>
-      inFilter(i, filter) &&
-      (!q || i.title.toLowerCase().includes(q) || i.subtitle.toLowerCase().includes(q)),
-  );
-  // The history reads newest first.
-  if (filter === 'generated') shown.sort((a, b) => b.updated_at - a.updated_at);
+  function matching(text: string) {
+    const found = (items ?? []).filter(
+      (i) =>
+        inFilter(i, filter) &&
+        (!text || i.title.toLowerCase().includes(text) || i.subtitle.toLowerCase().includes(text)),
+    );
+    // The history reads newest first.
+    if (filter === 'generated') found.sort((a, b) => b.updated_at - a.updated_at);
+    return found;
+  }
+  const shown = matching(q);
   // From all items, not `shown`: an item just saved stays in the details even when the filter or
   // search hides it in the list (and a pending focus move to it can't fire later).
   const selected = items?.find((i) => i.id === selectedId) ?? null;
@@ -147,7 +160,55 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
   function select(id: string) {
     focusNext.current = null;
     setError(null);
+    setDeleting(null);
     setSelectedId(id);
+  }
+
+  // The search box keeps the focus, with the top result picked so Enter and copy act on it.
+  function searchFor(text: string) {
+    setQuery(text);
+    setDeleting(null);
+    const needle = text.trim().toLowerCase();
+    const top = needle && viewing ? matching(needle)[0] : undefined;
+    if (top) select(top.id);
+  }
+
+  // Arrows, Home and End; null for any other key.
+  function step(key: string) {
+    const at = shown.findIndex((i) => i.id === selectedId);
+    if (key === 'ArrowDown') return Math.min(at + 1, shown.length - 1);
+    if (key === 'ArrowUp') return Math.max(at - 1, 0);
+    if (key === 'Home') return 0;
+    if (key === 'End') return shown.length - 1;
+    return null;
+  }
+
+  function open(id: string) {
+    select(id);
+    if (mode.kind === 'settings') setMode({ kind: 'view' });
+    // Already on screen: no render would move the focus.
+    if (id === selectedId && detailTitle.current) detailTitle.current.focus();
+    else focusNext.current = 'detail';
+  }
+
+  function deleteSelected(id: string) {
+    if (deleting !== id) {
+      setDeleting(id);
+      return;
+    }
+    setDeleting(null);
+    invoke('delete_item', { id }).then(
+      () => removed(id),
+      (e: unknown) => setError(String(e)),
+    );
+  }
+
+  function toggleSettings() {
+    if (mode.kind === 'edit' || mode.kind === 'new' || changingPassword) return;
+    setError(null);
+    setDeleting(null);
+    if (mode.kind === 'settings') closeSettings();
+    else setMode({ kind: 'settings' });
   }
 
   // Returning the promise keeps the ui-sdk Button pending until the vault is locked.
@@ -167,32 +228,69 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
     );
   }
 
+  // Escape goes back one step. The form and the menu handle their own.
+  function escape() {
+    if (mode.kind === 'settings' && !changingPassword) closeSettings();
+    else if (!viewing) return false;
+    else if (deleting) setDeleting(null);
+    else if (query) setQuery('');
+    else if (details.current?.contains(document.activeElement)) (list.current ?? search.current)?.focus();
+    else return false;
+    return true;
+  }
+
+  // Returns false when the key is left to do what it normally does.
+  function shortcut(pressed: string, target: EventTarget | null) {
+    // New items and filters work from Settings too, which they close.
+    const free = viewing || (mode.kind === 'settings' && !changingPassword);
+    const filterAt = /^Ctrl\+([1-4])$/.exec(pressed);
+    if (pressed === 'Ctrl+F' || pressed === 'Ctrl+K') {
+      search.current?.focus();
+      search.current?.select();
+    } else if (pressed === 'Ctrl+L') {
+      void lock();
+    } else if (pressed === 'Ctrl+,') {
+      toggleSettings();
+    } else if (pressed === 'Ctrl+/' || pressed === 'Ctrl+Shift+/') {
+      setHelp(true);
+    } else if ((pressed === 'Ctrl+N' || pressed === 'Ctrl+Shift+N') && free) {
+      setMode({ kind: 'new', type: pressed === 'Ctrl+N' ? 'login' : 'note' });
+    } else if (filterAt && free) {
+      setFilter(FILTERS[Number(filterAt[1]) - 1].value);
+      setDeleting(null);
+      if (mode.kind === 'settings') {
+        setMode({ kind: 'view' });
+        focusNext.current = 'list';
+      }
+    } else if (
+      pressed === 'Ctrl+E' &&
+      viewing &&
+      (selected?.kind === 'login' || selected?.kind === 'note')
+    ) {
+      setMode({ kind: 'edit', id: selected.id });
+    } else if ((pressed === 'Ctrl+C' || pressed === 'Ctrl+Shift+C') && viewing) {
+      const inSearch = target === search.current;
+      // Ctrl+C in a field, or on selected text, stays the normal copy.
+      if (inSearch ? pressed === 'Ctrl+C' || !selectedShown : isField(target)) return false;
+      if (window.getSelection()?.toString()) return false;
+      copyField(pressed === 'Ctrl+C' ? 'username' : 'password');
+    } else {
+      return false;
+    }
+    return true;
+  }
+
   // The shortcuts read this render's state; the listener is re-attached every render.
   useEffect(() => {
     function onKey(e: globalThis.KeyboardEvent) {
-      if (!e.ctrlKey || e.altKey || e.metaKey) return;
-      // The physical key, so Ctrl+L still locks on an Arabic or Cyrillic layout.
-      const key = e.code.startsWith('Key') ? e.code.slice(3).toLowerCase() : '';
-      const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
-      if (key === 'f' && !e.shiftKey) {
-        search.current?.focus();
-        search.current?.select();
-      } else if (key === 'l' && !e.shiftKey) {
-        void lock();
-      } else if (key === 'n' && !e.shiftKey && viewing) {
-        setMode({ kind: 'new', type: 'login' });
-      } else if (
-        key === 'e' &&
-        !e.shiftKey &&
-        viewing &&
-        (selected?.kind === 'login' || selected?.kind === 'note')
-      ) {
-        setMode({ kind: 'edit', id: selected.id });
-      } else if (key === 'c' && viewing && !typing && !window.getSelection()?.toString()) {
-        copyField(e.shiftKey ? 'password' : 'username');
-      } else {
+      const pressed = chord(e);
+      if (!pressed || e.isComposing) return;
+      if (pressed === 'Escape') {
+        if (!e.defaultPrevented && !dialogOpen() && !menuOpen && escape()) e.preventDefault();
         return;
       }
+      if (!e.ctrlKey || (dialogOpen() && pressed !== 'Ctrl+L')) return;
+      if (!shortcut(pressed, e.target)) return;
       e.preventDefault();
       // A shortcut moves on without a click, so nothing else would close the New item menu.
       setMenuOpen(false);
@@ -201,25 +299,40 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  function onSearchKey(e: KeyboardEvent<HTMLInputElement>) {
+    if (!shown.length || !viewing) return;
+    // Home and End keep moving the caret.
+    const next = e.key === 'ArrowDown' || e.key === 'ArrowUp' ? step(e.key) : null;
+    if (next !== null) {
+      e.preventDefault();
+      select(shown[next].id);
+    } else if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      open((selectedShown ? selected : shown[0]).id);
+    }
+  }
+
   function onListKey(e: KeyboardEvent<HTMLUListElement>) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    // Typing starts a search.
+    if (e.key.length === 1 && e.key !== ' ') {
+      e.preventDefault();
+      search.current?.focus();
+      searchFor(e.key);
+      return;
+    }
     if (!shown.length) return;
-    const at = shown.findIndex((i) => i.id === selectedId);
-    const next =
-      e.key === 'ArrowDown'
-        ? Math.min(at + 1, shown.length - 1)
-        : e.key === 'ArrowUp'
-          ? Math.max(at - 1, 0)
-          : e.key === 'Home'
-            ? 0
-            : e.key === 'End'
-              ? shown.length - 1
-              : null;
+    const next = step(e.key);
     if (next !== null) {
       e.preventDefault();
       select(shown[next].id);
     } else if (e.key === 'Enter' && selected) {
       e.preventDefault();
       detailTitle.current?.focus();
+    } else if (e.key === 'Delete' && selectedShown && !e.repeat) {
+      // Not on key repeat: holding the key must not confirm itself.
+      e.preventDefault();
+      deleteSelected(selected.id);
     }
   }
 
@@ -280,12 +393,12 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
       <Placeholder title="No item selected" text="Pick an item from the list to see its details.">
         <dl className="grid grid-cols-[auto_auto] gap-x-4 gap-y-1.5 text-sm text-muted-foreground">
           {[
-            ['Search', 'Ctrl+F'],
+            ['Search', 'Ctrl+K'],
             ['New login', 'Ctrl+N'],
-            ['Edit', 'Ctrl+E'],
             ['Copy username', 'Ctrl+C'],
             ['Copy password', 'Ctrl+Shift+C'],
             ['Lock', 'Ctrl+L'],
+            ['All shortcuts', 'Ctrl+/'],
           ].map(([what, keys]) => (
             <div key={what} className="contents">
               <dt className="text-right">{what}</dt>
@@ -358,10 +471,8 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
             type="button"
             aria-pressed={mode.kind === 'settings'}
             disabled={mode.kind === 'edit' || mode.kind === 'new' || changingPassword}
-            onClick={() => {
-              setError(null);
-              setMode(mode.kind === 'settings' ? { kind: 'view' } : { kind: 'settings' });
-            }}
+            title="Settings (Ctrl+,)"
+            onClick={toggleSettings}
             className={cn(SIDEBAR_BUTTON, 'disabled:pointer-events-none disabled:opacity-60')}
           >
             <IconSettings aria-hidden className="size-4" />
@@ -392,16 +503,13 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
             placeholder="Search"
             className="pr-14 pl-8"
             value={query}
-            onValueChange={setQuery}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowDown' && shown.length) {
-                e.preventDefault();
-                if (!selectedShown) select(shown[0].id);
-                list.current?.focus();
-              }
-            }}
+            aria-controls="items"
+            aria-activedescendant={selectedShown ? `item-${selected.id}` : undefined}
+            autoFocus
+            onValueChange={searchFor}
+            onKeyDown={onSearchKey}
           />
-          <Kbd className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2">Ctrl+F</Kbd>
+          <Kbd className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2">Ctrl+K</Kbd>
         </div>
         {/* Inert while editing: picking another item there would drop unsaved changes. */}
         <nav
@@ -420,11 +528,13 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
           ) : (
             <ul
               ref={list}
+              id="items"
               role="listbox"
               aria-label="Items"
               tabIndex={0}
               aria-activedescendant={selectedShown ? `item-${selected.id}` : undefined}
               onKeyDown={onListKey}
+              onBlur={() => setDeleting(null)}
               className="group/list min-h-0 flex-1 overflow-y-auto px-2 pb-2 outline-none"
             >
               {shown.map((item) => (
@@ -472,13 +582,14 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
               <DropdownMenuItem onClick={() => setMode({ kind: 'new', type: 'note' })}>
                 <IconNote aria-hidden />
                 Secure note
+                <span className="ml-auto text-xs text-muted-foreground">Ctrl+Shift+N</span>
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
       </div>
 
-      <section aria-label="Details" className="flex min-w-0 flex-1 flex-col overflow-y-auto">
+      <section ref={details} aria-label="Details" className="flex min-w-0 flex-1 flex-col overflow-y-auto">
         <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-4 px-8 py-6">
           {error && (
             <Alert variant="destructive">
@@ -486,9 +597,19 @@ export function Vault({ onLocked }: { onLocked: () => void }) {
               <AlertDescription>{error}</AlertDescription>
             </Alert>
           )}
+          {viewing && selectedShown && deleting === selected.id && (
+            <Alert variant="destructive">
+              <IconAlertTriangle />
+              <AlertDescription>
+                Press Delete again to delete “{selected.title || 'this item'}”. This can’t be undone.
+              </AlertDescription>
+            </Alert>
+          )}
           {detail}
         </div>
       </section>
+
+      {help && <Shortcuts onClose={() => setHelp(false)} />}
 
       <p role="status" className="sr-only">
         {announce}
@@ -524,18 +645,5 @@ function Placeholder({ title, text, children }: { title: string; text: string; c
       </div>
       {children}
     </div>
-  );
-}
-
-function Kbd({ children, className }: { children: ReactNode; className?: string }) {
-  return (
-    <kbd
-      className={cn(
-        'rounded-md border bg-muted px-1.5 py-0.5 font-sans text-[11px] font-medium text-muted-foreground',
-        className,
-      )}
-    >
-      {children}
-    </kbd>
   );
 }

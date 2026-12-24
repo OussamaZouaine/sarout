@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
+import { Kbd } from './Shortcuts';
 
 export function Settings({
   onClose,
@@ -32,7 +33,7 @@ export function Settings({
           Settings
         </h2>
         <Button variant="outline" onClick={onClose} disabled={busy}>
-          Close
+          Close <Kbd>Esc</Kbd>
         </Button>
       </header>
       <MasterPassword busy={busy} setBusy={onBusy} />
