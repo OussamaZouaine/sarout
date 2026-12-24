@@ -12,7 +12,17 @@ import { checkDrawn } from './Logo';
 
 const isPasswordError = (message: string) => message.includes('wrong master password');
 
-export function Recover({ notice, onUnlocked }: { notice?: string; onUnlocked: () => void }) {
+export function Recover({
+  notice,
+  onUnlocked,
+  onBack,
+}: {
+  notice?: string;
+  onUnlocked: () => void;
+  // Given when the user came here from the unlock screen.
+  onBack?: () => void;
+}) {
+  const [hello, setHello] = useState(false);
   const [secretKey, setSecretKey] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -31,6 +41,13 @@ export function Recover({ notice, onUnlocked }: { notice?: string; onUnlocked: (
       refocus.current = null;
     }
   }, [busy]);
+
+  useEffect(() => {
+    invoke<{ on: boolean }>('hello_status').then(
+      (status) => setHello(status.on),
+      () => {},
+    );
+  }, []);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -59,7 +76,11 @@ export function Recover({ notice, onUnlocked }: { notice?: string; onUnlocked: (
       <GateHeader
         id="recover-title"
         title="Enter your Secret Key"
-        description={`${notice ? `${notice} ` : ''}This Windows account doesn't have your Secret Key. Type it from your emergency kit.`}
+        description={`${notice ? `${notice} ` : ''}${
+          hello
+            ? 'Type your Secret Key from your emergency kit. This turns Windows Hello off; you can turn it on again in Settings.'
+            : "This Windows account doesn't have your Secret Key. Type it from your emergency kit."
+        }`}
         keyState={open ? 'open' : error ? 'wrong' : 'idle'}
       />
       <form aria-labelledby="recover-title" onSubmit={submit}>
@@ -110,6 +131,11 @@ export function Recover({ notice, onUnlocked }: { notice?: string; onUnlocked: (
             {busy && <Spinner data-icon="inline-start" aria-hidden />}
             {busy ? 'Unlocking…' : 'Unlock'}
           </Button>
+          {onBack && (
+            <Button type="button" variant="link" onClick={onBack} disabled={busy}>
+              Back
+            </Button>
+          )}
         </FieldGroup>
       </form>
     </>

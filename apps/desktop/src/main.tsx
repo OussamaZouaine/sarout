@@ -38,7 +38,7 @@ type Screen =
   | { kind: 'error'; message: string }
   | { kind: 'onboarding' }
   | { kind: 'locked'; reason?: LockReason }
-  | { kind: 'recover'; reason?: LockReason }
+  | { kind: 'recover'; reason?: LockReason; chosen?: boolean }
   | { kind: 'kit'; kit: string }
   | { kind: 'unlocked' };
 
@@ -83,12 +83,17 @@ function App() {
         <Unlock
           notice={screen.reason && LOCK_NOTICES[screen.reason]}
           onUnlocked={(kit) => setScreen(kit ? { kind: 'kit', kit } : { kind: 'unlocked' })}
+          onUseKit={() => setScreen({ kind: 'recover', chosen: true })}
         />
       );
       break;
     case 'recover':
       body = (
-        <Recover notice={screen.reason && LOCK_NOTICES[screen.reason]} onUnlocked={unlocked} />
+        <Recover
+          notice={screen.reason && LOCK_NOTICES[screen.reason]}
+          onUnlocked={unlocked}
+          onBack={screen.chosen ? () => setScreen({ kind: 'locked' }) : undefined}
+        />
       );
       break;
     case 'kit':

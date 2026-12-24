@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
@@ -39,10 +40,110 @@ export function Settings({
           Close <Kbd>Esc</Kbd>
         </Button>
       </header>
+      <WindowsHello busy={busy} setBusy={onBusy} />
       <Import onImported={onImported} />
       <MasterPassword busy={busy} setBusy={onBusy} />
       <Backup />
     </article>
+  );
+}
+
+function WindowsHello({ busy, setBusy }: { busy: boolean; setBusy: (busy: boolean) => void }) {
+  const [status, setStatus] = useState<{ on: boolean; supported: boolean } | null>(null);
+  const [password, setPassword] = useState('');
+  const [haveKit, setHaveKit] = useState(false);
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    invoke<{ on: boolean; supported: boolean }>('hello_status').then(setStatus, (e: unknown) =>
+      setError(String(e)),
+    );
+  }, []);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!status) return;
+    setError(null);
+    setWorking(true);
+    setBusy(true);
+    try {
+      await invoke('set_hello', { current: password, on: !status.on });
+      setStatus({ ...status, on: !status.on });
+      setPassword('');
+      setHaveKit(false);
+    } catch (e) {
+      setError(changeError(e).message);
+    }
+    setWorking(false);
+    setBusy(false);
+  }
+
+  const usable = status && (status.on || status.supported);
+  return (
+    <section aria-labelledby="hello-title" className="flex flex-col gap-4 border-t pt-8">
+      <div>
+        <div className="flex items-center gap-2">
+          <h3 id="hello-title" className="font-heading text-base font-semibold">
+            Windows Hello
+          </h3>
+          {status && <span className="text-sm text-muted-foreground">{status.on ? 'On' : 'Off'}</span>}
+        </div>
+        <p className="text-sm text-muted-foreground">
+          Also asks for your face, finger or PIN when unlocking. If Hello stops working, your
+          emergency kit and master password still open the vault.
+        </p>
+      </div>
+      {status && !usable && (
+        <p className="text-sm">Set up Windows Hello in Windows Settings first, then come back.</p>
+      )}
+      {usable && (
+        <form aria-labelledby="hello-title" onSubmit={submit} className="max-w-sm">
+          <FieldGroup>
+            <Field>
+              <FieldLabel htmlFor="hello-password">Current master password</FieldLabel>
+              <Input
+                id="hello-password"
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onValueChange={setPassword}
+                disabled={busy}
+                aria-describedby={error ? 'hello-error' : undefined}
+                required
+              />
+            </Field>
+            {!status.on && (
+              <Field orientation="horizontal">
+                <Checkbox
+                  id="hello-kit"
+                  checked={haveKit}
+                  onCheckedChange={(checked) => setHaveKit(checked === true)}
+                  disabled={busy}
+                />
+                <FieldLabel htmlFor="hello-kit">I have my emergency kit</FieldLabel>
+              </Field>
+            )}
+            {error && (
+              <Alert variant="destructive" id="hello-error">
+                <IconAlertTriangle />
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+            <Button type="submit" className="self-start" disabled={busy || (!status.on && !haveKit)}>
+              {working && <Spinner data-icon="inline-start" aria-hidden />}
+              {status.on ? 'Turn off Windows Hello' : 'Turn on Windows Hello'}
+            </Button>
+          </FieldGroup>
+        </form>
+      )}
+      {!usable && error && (
+        <Alert variant="destructive">
+          <IconAlertTriangle />
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+    </section>
   );
 }
 
@@ -96,6 +197,10 @@ function Backup() {
 
 type FieldName = 'current' | 'new' | 'repeat';
 
+// Mirrors `session::ChangeError`; Tauri itself rejects with a plain string.
+const changeError = (e: unknown) =>
+  typeof e === 'string' ? { field: null, message: e } : (e as { field: FieldName | null; message: string });
+
 function MasterPassword({ busy, setBusy }: { busy: boolean; setBusy: (busy: boolean) => void }) {
   const [values, setValues] = useState({ current: '', new: '', repeat: '' });
   const [done, setDone] = useState(false);
@@ -125,10 +230,7 @@ function MasterPassword({ busy, setBusy }: { busy: boolean; setBusy: (busy: bool
       setValues({ current: '', new: '', repeat: '' });
       setDone(true);
     } catch (e) {
-      // Mirrors `session::ChangeError`; Tauri itself rejects with a plain string.
-      setError(
-        typeof e === 'string' ? { field: null, message: e } : (e as { field: FieldName | null; message: string }),
-      );
+      setError(changeError(e));
     }
     setBusy(false);
   }

@@ -12,10 +12,13 @@ import { checkDrawn } from './Logo';
 export function Unlock({
   notice,
   onUnlocked,
+  onUseKit,
 }: {
   notice?: string;
   onUnlocked: (kit: string | null) => void;
+  onUseKit: () => void;
 }) {
+  const [hello, setHello] = useState(false);
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
@@ -32,6 +35,14 @@ export function Unlock({
       passwordInput.current?.select();
     }
   }, [busy]);
+
+  useEffect(() => {
+    // On failure the screen just doesn't mention Hello; unlocking reports the real error.
+    invoke<{ on: boolean }>('hello_status').then(
+      (status) => setHello(status.on),
+      () => {},
+    );
+  }, []);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -57,7 +68,7 @@ export function Unlock({
       <GateHeader
         id="unlock-title"
         title="Unlock your vault"
-        description={notice ? `${notice} Enter your master password.` : 'Enter your master password.'}
+        description={`${notice ? `${notice} ` : ''}Enter your master password${hello ? ', then confirm with Windows Hello' : ''}.`}
         keyState={open ? 'open' : error ? 'wrong' : 'idle'}
       />
       <form aria-labelledby="unlock-title" onSubmit={submit}>
@@ -88,6 +99,11 @@ export function Unlock({
             {busy && <Spinner data-icon="inline-start" aria-hidden />}
             {busy ? 'Unlocking…' : 'Unlock'}
           </Button>
+          {hello && error?.includes('Windows Hello') && (
+            <Button type="button" variant="link" onClick={onUseKit}>
+              Use your emergency kit instead
+            </Button>
+          )}
         </FieldGroup>
       </form>
     </>
