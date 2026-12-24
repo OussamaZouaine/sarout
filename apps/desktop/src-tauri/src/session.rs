@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+use crate::import::Staged;
+
 #[derive(Default)]
 struct State {
     // Dropping the vault zeroizes its keys.
@@ -19,6 +21,8 @@ struct State {
     // its vault afterwards (Win+L during the ~0.5 s KDF would otherwise leave it unlocked).
     epoch: u64,
     opening: u32,
+    // Holds passwords in the clear, so it goes when the vault does.
+    staged: Option<Staged>,
 }
 
 #[derive(Default)]
@@ -50,6 +54,7 @@ impl Session {
     pub fn lock(&self) -> bool {
         let mut state = self.state();
         state.epoch += 1;
+        state.staged = None;
         state.vault.take().is_some() || state.opening > 0
     }
 
@@ -61,6 +66,18 @@ impl Session {
         let state = self.state();
         state.vault.as_ref().ok_or("the vault is locked")?;
         Ok(state.epoch)
+    }
+
+    /// Keeps a read import file until it is confirmed. Refused while locked.
+    pub fn stage(&self, staged: Staged) -> Result<(), String> {
+        let mut state = self.state();
+        state.vault.as_ref().ok_or("the vault is locked")?;
+        state.staged = Some(staged);
+        Ok(())
+    }
+
+    pub fn take_staged(&self) -> Option<Staged> {
+        self.state().staged.take()
     }
 
     pub fn with<R, E: ToString>(

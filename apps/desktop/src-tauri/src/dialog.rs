@@ -19,6 +19,14 @@ mod native {
             .save_file()
     }
 
+    pub fn open_export(window: &WebviewWindow) -> Option<PathBuf> {
+        rfd::FileDialog::new()
+            .set_parent(window)
+            .add_filter("Password export (CSV)", &["csv"])
+            .set_title("Choose the exported passwords")
+            .pick_file()
+    }
+
     pub fn open_backup(window: &WebviewWindow) -> Option<PathBuf> {
         backup_dialog(window)
             .set_title("Restore from a backup")
@@ -35,9 +43,12 @@ mod native {
     pub fn save_backup(_: &WebviewWindow, _: &str) -> Option<PathBuf> {
         None
     }
+    pub fn open_export(_: &WebviewWindow) -> Option<PathBuf> {
+        None
+    }
     pub fn open_backup(_: &WebviewWindow) -> Option<PathBuf> {
         None
     }
 }
 
-pub use native::{open_backup, save_backup};
+pub use native::{open_backup, open_export, save_backup};
