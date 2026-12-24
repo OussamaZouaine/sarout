@@ -20,7 +20,7 @@ pub use error::{Error, Result};
 pub use generator::{CharacterOptions, GeneratorOptions, PassphraseOptions, generate};
 pub use item::{Generated, Item, ItemData, Listing, Login, Note, PasswordChange, UnreadableItem};
 #[cfg(windows)]
-pub use keystore::DpapiKeyStore;
+pub use keystore::{DpapiKeyStore, HelloChange};
 pub use keystore::{KeyState, MemoryKeyStore, SecretKeyStore};
 pub use origin::{PagePolicy, Site};
 pub use secret_key::SecretKey;

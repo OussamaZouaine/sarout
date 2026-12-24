@@ -115,9 +115,14 @@ async fn set_hello(
         let session = app.state::<Session>();
         let path = default_vault_path().ok_or("APPDATA is not set")?;
         let key_store = DpapiKeyStore::default_location()?;
-        let key = session::verified_key(&session, &path, &current, &key_store, KdfParams::DEFAULT)?;
-        key_store.set_hello(&key, on)?;
-        Ok(())
+        session::set_hello(
+            &session,
+            &path,
+            &current,
+            on,
+            &key_store,
+            KdfParams::DEFAULT,
+        )
     })
     .await
     .map_err(|e| format!("changing Windows Hello failed: {e}"))?
