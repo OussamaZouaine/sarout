@@ -3,12 +3,34 @@ use std::sync::Mutex;
 use crate::error::{Error, Result};
 use crate::secret_key::SecretKey;
 
+/// What is stored, found out without prompting anyone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyState {
+    Missing,
+    /// Not readable by this Windows account.
+    Unreadable,
+    Stored,
+    /// Behind Windows Hello. `available` is false once the Hello key is gone.
+    Hello {
+        available: bool,
+    },
+}
+
 pub trait SecretKeyStore {
+    fn state(&self) -> Result<KeyState> {
+        match self.load() {
+            Ok(None) => Ok(KeyState::Missing),
+            Ok(Some(_)) => Ok(KeyState::Stored),
+            Err(Error::UnreadableSecretKey) => Ok(KeyState::Unreadable),
+            Err(e) => Err(e),
+        }
+    }
+    /// Prompts for Windows Hello if the key is behind it.
     fn load(&self) -> Result<Option<SecretKey>>;
     /// Fails if a key is already stored: overwriting it would lock the user out of their vault.
     fn save(&self, key: &SecretKey) -> Result<()>;
-    /// Moves a stored key that `load` reports as unreadable out of the way, without deleting it, so
-    /// `save` can store a new one. Fails on a readable key.
+    /// Moves a stored key that is unreadable or behind Windows Hello out of the way, without
+    /// deleting it, so `save` can store a new one. Fails on a plain readable key.
     fn set_aside_unreadable(&self) -> Result<()> {
         Err(Error::KeyStore("there is no unreadable key to move".into()))
     }
@@ -48,6 +70,7 @@ mod dpapi {
     use std::fs;
     use std::io::Write;
     use std::path::{Path, PathBuf};
+    use std::sync::Arc;
 
     use windows::Win32::Foundation::{HLOCAL, LocalFree};
     use windows::Win32::Security::Cryptography::{
@@ -56,22 +79,35 @@ mod dpapi {
     use windows::core::PCWSTR;
     use zeroize::Zeroizing;
 
-    use super::SecretKeyStore;
+    use super::{KeyState, SecretKeyStore};
     use crate::error::{Error, Result};
+    use crate::hello::{self, Signer, WindowsHello};
     use crate::secret_key::SecretKey;
 
     // Domain separation: another program calling CryptUnprotectData on this file must also pass this value.
     const ENTROPY: &[u8] = b"sarout/secret-key/v1";
 
     /// Stores the Secret Key in a file protected with DPAPI for the current Windows user.
-    #[derive(Debug, Clone)]
+    #[derive(Clone)]
     pub struct DpapiKeyStore {
         path: PathBuf,
+        signer: Arc<dyn Signer>,
     }
 
     impl DpapiKeyStore {
         pub fn new(path: impl Into<PathBuf>) -> Self {
-            Self { path: path.into() }
+            Self {
+                path: path.into(),
+                signer: Arc::new(WindowsHello),
+            }
+        }
+
+        #[cfg(test)]
+        pub(super) fn with_signer(path: impl Into<PathBuf>, signer: Arc<dyn Signer>) -> Self {
+            Self {
+                path: path.into(),
+                signer,
+            }
         }
 
         /// `%APPDATA%\Sarout\secret.key`
@@ -88,8 +124,37 @@ mod dpapi {
         }
     }
 
-    impl SecretKeyStore for DpapiKeyStore {
-        fn load(&self) -> Result<Option<SecretKey>> {
+    impl DpapiKeyStore {
+        /// Whether Windows Hello is set up on this PC.
+        pub fn hello_supported() -> bool {
+            hello::is_supported()
+        }
+
+        /// Puts the stored key behind Windows Hello, or takes it back out. `key` is what `load`
+        /// returned, so the caller has proven the master password with it and Hello isn't asked twice.
+        pub fn set_hello(&self, key: &SecretKey, on: bool) -> Result<()> {
+            let content = self.content()?.ok_or(Error::MissingSecretKey)?;
+            let old = hello::is_locked(&content)
+                .then(|| hello::credential_name(&content))
+                .transpose()?;
+            if on == old.is_some() {
+                return Ok(());
+            }
+            if on {
+                let locked = hello::lock(self.signer.as_ref(), key)?;
+                self.write(&locked, true)
+            } else {
+                self.write(key.expose(), true)?;
+                // Best effort: a leftover credential opens nothing.
+                if let Some(name) = old {
+                    let _ = self.signer.delete(&name);
+                }
+                Ok(())
+            }
+        }
+
+        /// The file without its DPAPI layer.
+        fn content(&self) -> Result<Option<Zeroizing<Vec<u8>>>> {
             let protected = match fs::read(&self.path) {
                 Ok(bytes) => bytes,
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -97,7 +162,61 @@ mod dpapi {
             };
             // A file copied from another account or PC fails here. A read error above does not: it
             // can be transient, and must not get the file moved aside.
-            let plain = unprotect(&protected)?;
+            unprotect(&protected).map(Some)
+        }
+
+        fn write(&self, content: &[u8], replace: bool) -> Result<()> {
+            let protected = protect(content)?;
+            let dir = match self.path.parent() {
+                Some(dir) if !dir.as_os_str().is_empty() => dir,
+                _ => Path::new("."),
+            };
+            fs::create_dir_all(dir).map_err(io_error)?;
+
+            // Written to a temp file and moved into place only once complete: a crash mid-write must
+            // not leave a truncated key that can neither be loaded nor replaced.
+            let mut tmp = tempfile::Builder::new()
+                .prefix(".secret-key-")
+                .tempfile_in(dir)
+                .map_err(io_error)?;
+            tmp.write_all(&protected).map_err(io_error)?;
+            tmp.as_file().sync_all().map_err(io_error)?;
+            let tmp = tmp.into_temp_path();
+            let persisted = if replace {
+                tmp.persist(&self.path)
+            } else {
+                tmp.persist_noclobber(&self.path)
+            };
+            persisted.map_err(|e| match e.error.kind() {
+                std::io::ErrorKind::AlreadyExists => already_stored(),
+                _ => io_error(e.error),
+            })
+        }
+    }
+
+    impl SecretKeyStore for DpapiKeyStore {
+        fn state(&self) -> Result<KeyState> {
+            match self.content() {
+                Ok(None) => Ok(KeyState::Missing),
+                Ok(Some(content)) if hello::is_locked(&content) => {
+                    let name = hello::credential_name(&content)?;
+                    // A Hello service that can't answer is not a lost key.
+                    let available = self.signer.exists(&name).unwrap_or(true);
+                    Ok(KeyState::Hello { available })
+                }
+                Ok(Some(content)) if content.len() == SecretKey::LEN => Ok(KeyState::Stored),
+                Ok(Some(_)) | Err(Error::UnreadableSecretKey) => Ok(KeyState::Unreadable),
+                Err(e) => Err(e),
+            }
+        }
+
+        fn load(&self) -> Result<Option<SecretKey>> {
+            let Some(plain) = self.content()? else {
+                return Ok(None);
+            };
+            if hello::is_locked(&plain) {
+                return hello::unlock(self.signer.as_ref(), &plain).map(Some);
+            }
             let bytes: [u8; SecretKey::LEN] = plain
                 .as_slice()
                 .try_into()
@@ -106,7 +225,7 @@ mod dpapi {
         }
 
         fn set_aside_unreadable(&self) -> Result<()> {
-            if !matches!(self.load(), Err(Error::UnreadableSecretKey)) {
+            if !matches!(self.state()?, KeyState::Unreadable | KeyState::Hello { .. }) {
                 return Err(Error::KeyStore("there is no unreadable key to move".into()));
             }
             // rename overwrites on Windows, so take the first free name.
@@ -124,27 +243,7 @@ mod dpapi {
             if self.path.exists() {
                 return Err(already_stored());
             }
-            let protected = protect(key.expose())?;
-            let dir = match self.path.parent() {
-                Some(dir) if !dir.as_os_str().is_empty() => dir,
-                _ => Path::new("."),
-            };
-            fs::create_dir_all(dir).map_err(io_error)?;
-
-            // Written to a temp file and moved into place only once complete: a crash mid-write must not
-            // leave a truncated key that can neither be loaded nor replaced.
-            let mut tmp = tempfile::Builder::new()
-                .prefix(".secret-key-")
-                .tempfile_in(dir)
-                .map_err(io_error)?;
-            tmp.write_all(&protected).map_err(io_error)?;
-            tmp.as_file().sync_all().map_err(io_error)?;
-            tmp.into_temp_path()
-                .persist_noclobber(&self.path)
-                .map_err(|e| match e.error.kind() {
-                    std::io::ErrorKind::AlreadyExists => already_stored(),
-                    _ => io_error(e.error),
-                })
+            self.write(key.expose(), false)
         }
     }
 
@@ -275,5 +374,84 @@ mod tests {
         store.save(&SecretKey::generate().unwrap()).unwrap();
         assert!(store.set_aside_unreadable().is_err());
         assert!(store.load().unwrap().is_some());
+    }
+
+    #[cfg(windows)]
+    #[derive(Default)]
+    struct FakeHello {
+        keys: Mutex<std::collections::HashSet<String>>,
+        cancel: std::sync::atomic::AtomicBool,
+    }
+
+    #[cfg(windows)]
+    impl crate::hello::Signer for FakeHello {
+        fn create(&self, name: &str) -> Result<()> {
+            self.keys.lock().unwrap().insert(name.into());
+            Ok(())
+        }
+        fn sign(&self, name: &str, challenge: &[u8]) -> Result<zeroize::Zeroizing<Vec<u8>>> {
+            if self.cancel.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(Error::HelloCancelled);
+            }
+            if !self.exists(name)? {
+                return Err(Error::HelloUnavailable);
+            }
+            Ok(zeroize::Zeroizing::new(
+                [name.as_bytes(), challenge].concat(),
+            ))
+        }
+        fn exists(&self, name: &str) -> Result<bool> {
+            Ok(self.keys.lock().unwrap().contains(name))
+        }
+        fn delete(&self, name: &str) -> Result<()> {
+            self.keys.lock().unwrap().remove(name);
+            Ok(())
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn hello_locks_the_stored_key_and_can_be_taken_off() {
+        use std::sync::Arc;
+        use std::sync::atomic::Ordering;
+
+        let dir = tempfile::tempdir().unwrap();
+        let hello = Arc::new(FakeHello::default());
+        let store = DpapiKeyStore::with_signer(dir.path().join("secret.key"), hello.clone());
+        let key = SecretKey::generate().unwrap();
+        store.save(&key).unwrap();
+
+        hello.cancel.store(true, Ordering::SeqCst);
+        assert!(matches!(
+            store.set_hello(&key, true),
+            Err(Error::HelloCancelled)
+        ));
+        assert_eq!(store.state().unwrap(), KeyState::Stored);
+        assert!(
+            hello.keys.lock().unwrap().is_empty(),
+            "credential left over"
+        );
+
+        hello.cancel.store(false, Ordering::SeqCst);
+        store.set_hello(&key, true).unwrap();
+        assert_eq!(store.state().unwrap(), KeyState::Hello { available: true });
+        assert_eq!(store.load().unwrap().unwrap().expose(), key.expose());
+
+        hello.cancel.store(true, Ordering::SeqCst);
+        assert!(matches!(store.load(), Err(Error::HelloCancelled)));
+
+        hello.cancel.store(false, Ordering::SeqCst);
+        store.set_hello(&key, false).unwrap();
+        assert_eq!(store.state().unwrap(), KeyState::Stored);
+        assert!(hello.keys.lock().unwrap().is_empty());
+
+        // The Hello key disappears: only setting the file aside gets a new key in.
+        store.set_hello(&key, true).unwrap();
+        hello.keys.lock().unwrap().clear();
+        assert_eq!(store.state().unwrap(), KeyState::Hello { available: false });
+        assert!(matches!(store.load(), Err(Error::HelloUnavailable)));
+        store.set_aside_unreadable().unwrap();
+        store.save(&key).unwrap();
+        assert_eq!(store.state().unwrap(), KeyState::Stored);
     }
 }

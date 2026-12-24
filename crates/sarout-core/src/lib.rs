@@ -4,6 +4,8 @@ mod account;
 mod crypto;
 mod error;
 mod generator;
+#[cfg(any(windows, test))]
+mod hello;
 mod item;
 mod keystore;
 mod origin;
@@ -19,7 +21,7 @@ pub use generator::{CharacterOptions, GeneratorOptions, PassphraseOptions, gener
 pub use item::{Generated, Item, ItemData, Listing, Login, Note, PasswordChange, UnreadableItem};
 #[cfg(windows)]
 pub use keystore::DpapiKeyStore;
-pub use keystore::{MemoryKeyStore, SecretKeyStore};
+pub use keystore::{KeyState, MemoryKeyStore, SecretKeyStore};
 pub use origin::{PagePolicy, Site};
 pub use secret_key::SecretKey;
 pub use vault::{LockedVault, NewPassword, UnlockedVault, default_vault_path};

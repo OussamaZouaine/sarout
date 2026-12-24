@@ -61,7 +61,24 @@ A backup is a complete vault file (`VACUUM INTO`), so it holds the same cipherte
 
 ## Recovery on a new device or account
 
-Allowed only when `secret.key` is missing or DPAPI can't decrypt it (restored vault, another Windows account). The user types the kit string and the master password, and unlock runs as above. The key is stored only if the unlock succeeds and no lock arrived meanwhile. An undecryptable `secret.key` is renamed to `secret.key.old` (never overwritten or deleted) right before the new one is stored. This changes no format.
+Allowed only when `secret.key` is missing, DPAPI can't decrypt it (restored vault, another Windows account) or it is locked by [Windows Hello](#windows-hello-optional). The user types the kit string and the master password, and unlock runs as above. The key is stored only if the unlock succeeds and no lock arrived meanwhile. An existing `secret.key` is renamed to `secret.key.old` (never overwritten or deleted) right before the new one is stored. This changes no format.
+
+## Windows Hello (optional)
+
+Turning it on asks for a Windows Hello signature whenever the stored Secret Key is read. The vault format, the KDF and backups don't change. `secret.key` stays DPAPI-protected; only what DPAPI wraps changes, from the 16 raw bytes to:
+
+```
+"SRHELLO1" (8 bytes) || challenge (32 random bytes) || nonce (24) || ct (32)
+signature  = KeyCredential.RequestSignAsync(challenge)    // RSA PKCS#1 v1.5, so repeatable
+hello_key  = HKDF-SHA256(ikm = signature, salt = challenge, info = "sarout/hello/v1", len = 32)
+ct         = XChaCha20-Poly1305(hello_key, nonce, secret_key, aad = "sarout/hello/v1")
+```
+
+The credential is per user and named `sarout-` + the first 8 challenge bytes in hex, so enabling it for one file never replaces another's key. Turning it off writes the plain form back and deletes the credential. Both rewrite the file through a temp file that replaces it.
+
+A cancelled or failed prompt leaves the vault locked. If Hello is gone (PIN reset, TPM cleared) or the user chooses to, [recovery](#recovery-on-a-new-device-or-account) accepts the kit string and master password, moves the file aside and stores a plain key, so Hello is off afterwards.
+
+It protects against someone who has the Windows account and the master password but not the user's face, finger or PIN. It does not stop malware running as the user while Sarout is in use (it can raise the same prompt), or someone who also has the Emergency Kit.
 
 ## Item encryption
 
