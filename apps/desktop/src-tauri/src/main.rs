@@ -423,6 +423,8 @@ fn generate_password(options: GeneratorOptions) -> Result<Zeroizing<String>, Str
 }
 
 fn main() {
+    let context = tauri::generate_context!();
+    window::delete_autofill(&context.config().identifier);
     tauri::Builder::default()
         // Must be the first plugin. A second launch would open a second session next to the one
         // hidden in the tray; it shows that one instead.
@@ -488,7 +490,7 @@ fn main() {
             copy_item_field,
             copy_text
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("failed to build the Sarout desktop app")
         .run(|app, event| match event {
             // Restarting the window leaves none for a moment. `code` is set by Quit, which exits.

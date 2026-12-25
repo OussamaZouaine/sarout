@@ -1,6 +1,6 @@
 # Desktop clipboard copy
 
-Commands: `copy_item_field(id, field: "username" | "password")` reads the value in the backend (the list never holds a password); `copy_text(text)` serves the edit form, which copies its current field values, saved or not. Both go through `src-tauri/src/clipboard.rs`; the UI piece is `src/CopyButton.tsx`.
+Commands: `copy_item_field(id, field: "username" | "password")` reads the value in the backend (the list never holds a password); `copy_text(text)` serves the edit form, which copies its current field values, saved or not. Both go through `src-tauri/src/clipboard.rs`; the UI pieces are `src/CopyButton.tsx` and `src/copy.ts`, which takes over a native Ctrl+C or Ctrl+X on the kit screen and on a revealed password in the edit form. Other text (notes, usernames, a Secret Key typed in `Recover.tsx`) still copies natively, without the clear.
 
 How the clear works:
 - Each copy records the clipboard sequence number (`GetClipboardSequenceNumber`). After 30 s, on lock (button, auto-lock, page load) and on exit, the clipboard is emptied only if the number is unchanged, so anything copied since, in any app, is kept. The secret itself is never held for the timer.
