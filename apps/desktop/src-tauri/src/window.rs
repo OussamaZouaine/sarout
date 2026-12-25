@@ -1,6 +1,8 @@
 //! Every lock throws the window's WebView away: its JavaScript strings can't be wiped, so ending
 //! the renderer process is the only way to drop the secrets the UI was shown.
 
+use std::io;
+use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -32,6 +34,33 @@ impl Restart {
     fn pending(&self) -> MutexGuard<'_, Option<Looks>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// Up to 0.5.0, WebView2's autofill kept typed item titles and addresses here, unencrypted. It is
+/// off now (`generalAutofillEnabled`), but that leaves the old entries. Call before any window
+/// opens. While another copy of the app has the file open this fails, and the next start retries.
+pub fn delete_autofill(identifier: &str) {
+    let Some(local) = std::env::var_os("LOCALAPPDATA") else {
+        return;
+    };
+    let profile = Path::new(&local)
+        .join(identifier)
+        .join("EBWebView")
+        .join("Default");
+    if let Err(e) = delete_autofill_in(&profile) {
+        eprintln!("could not delete the old autofill data: {e}");
+    }
+}
+
+fn delete_autofill_in(profile: &Path) -> io::Result<()> {
+    // The database first: deleting the journal of one that is in use could corrupt it.
+    for name in ["Web Data", "Web Data-journal"] {
+        match std::fs::remove_file(profile.join(name)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 pub fn restart(app: &AppHandle) {
@@ -204,4 +233,24 @@ mod foreground {
         window.is_focused().unwrap_or(false)
     }
     pub fn restore((): ()) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deletes_only_the_autofill_database() {
+        let dir = tempfile::tempdir().unwrap();
+        delete_autofill_in(dir.path()).unwrap();
+        for name in ["Web Data", "Web Data-journal", "Preferences"] {
+            std::fs::write(dir.path().join(name), b"x").unwrap();
+        }
+        delete_autofill_in(dir.path()).unwrap();
+        let left: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(left, ["Preferences"]);
+    }
 }
