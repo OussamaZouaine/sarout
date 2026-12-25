@@ -5,6 +5,7 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Field, FieldLabel } from '@/components/ui/field';
+import { copySecret } from './copy';
 import { GateHeader } from './Gate';
 import { SaveKit } from './SaveKit';
 
@@ -18,11 +19,19 @@ export function EmergencyKit({
   onDone: () => void;
 }) {
   const [saved, setSaved] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
 
   // The control that led here (a submit button) is gone; move focus so screen readers announce the kit.
   useEffect(() => title.current?.focus(), []);
+
+  // On the document: Ctrl+A selects the key along with the rest of the page.
+  useEffect(() => {
+    const onCopy = (e: ClipboardEvent) => copySecret(e, () => setCopied(true), setError);
+    document.addEventListener('copy', onCopy);
+    return () => document.removeEventListener('copy', onCopy);
+  }, []);
 
   // Returning the promise keeps the ui-sdk Button pending, so a double click sends one call.
   function confirmSaved() {
@@ -44,6 +53,9 @@ export function EmergencyKit({
         <IconKey aria-hidden className="shrink-0 text-brass" />
         <p className="font-mono text-sm tracking-wide select-all">{kit}</p>
       </div>
+      <p role="status" className="-mt-3 text-sm text-muted-foreground empty:hidden">
+        {copied && 'Copied. The clipboard clears 30 seconds after a copy.'}
+      </p>
       <SaveKit />
       {/* Static advice: the Alert's default role="alert" would talk over the focused kit title. */}
       <Alert role="note">

@@ -1,12 +1,13 @@
 import { IconAlertTriangle, IconCopy, IconEye, IconEyeOff, IconWand } from '@tabler/icons-react';
 import { invoke } from '@tauri-apps/api/core';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type ClipboardEvent, type FormEvent, useEffect, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
+import { copySecret } from './copy';
 import { CopyButton } from './CopyButton';
 import { Generator } from './Generator';
 import { type Editable, blankItem } from './items';
@@ -124,6 +125,8 @@ export function ItemForm({
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  const copyPassword = (e: ClipboardEvent) => copySecret(e, () => onCopied('Password'), setError);
+
   const heading = id ? 'Edit item' : data?.type === 'note' ? 'New note' : 'New login';
 
   return (
@@ -192,6 +195,9 @@ export function ItemForm({
                         className="flex-1"
                         value={data.password}
                         onValueChange={(password) => patch({ password })}
+                        // Hidden, the browser refuses to copy it at all.
+                        onCopy={reveal ? copyPassword : undefined}
+                        onCut={reveal ? copyPassword : undefined}
                       />
                       <Button
                         type="button"
